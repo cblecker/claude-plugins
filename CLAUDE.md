@@ -12,7 +12,7 @@ Personal Claude Code plugin marketplace
 ├── github/                    # MCP wrapper: GitHub tools, PR triage skill
 ├── golang/                    # Custom plugin: gopls MCP/LSP, gofmt hook
 ├── plan-review/               # Custom plugin: plan-file pre-flight review
-├── pr-review-toolkit/         # Custom plugin: PR review workflow
+├── pr-review-toolkit/         # Custom plugin: PR review workflow + review mod
 ├── rh-dataverse/              # MCP wrapper: Red Hat Dataverse, Rover people skill
 ├── rh-gworkspace/             # MCP wrapper: Red Hat Google Workspace, write guard hook
 ├── sandbox-ssh-fix/           # Custom plugin: macOS sandbox git-over-SSH workaround
