@@ -63,6 +63,8 @@ test('a review goes from /review-pr to posted through the pane, with its own age
   await $.turn.complete(turnEnd(lens))
   await clock.settle()
   expect(w.spawns.map((s) => s.subagentType)).toEqual(['pr-review-toolkit:lens-code-reviewer', 'pr-review-toolkit:refuter'])
+  // With the model options empty, each utility call runs on its class.
+  expect(w.models).toEqual(['haiku', 'sonnet'])
   const refuter = w.agent('refuter-1')
   expect(w.spawns[1]!.prompt).toContain('"id":"F1"')
   expect(w.spawns[1]!.prompt).not.toContain('Clear names')
@@ -118,6 +120,22 @@ test('a lens that ends without a report is missing coverage, named on the board'
   await $.turn.complete(turnEnd(ta, 'error'))
   await clock.settle()
   expect(await ui.find({ type: 'Text', text: /^⚠ pr-test-analyzer did not complete/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a model class the engine refuses runs on the session\'s model, named on the board', async ($, on) => {
+  const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
+  const w = world(on, { model: (p, m) => { if (m === 'haiku') throw new Error('model haiku is not available'); return model(p) } })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await $.command.run(REVIEW)
+  await clock.settle()
+  const cr = w.agent('lens-code-reviewer')
+  await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_findings', agentId: cr, findings: [] } as Parameters<typeof $.tool.call>[0])
+  await $.turn.complete(turnEnd(cr))
+  await clock.settle()
+  expect(w.models).toEqual(['haiku', 'claude-test'])
+  expect(await ui.find({ type: 'Text', text: /^⚠ Lens selection could not use the haiku model, so it ran on the session's model \(claude-test\)\.$/ })).toBeDefined()
   await ui.unmount()
 })
 

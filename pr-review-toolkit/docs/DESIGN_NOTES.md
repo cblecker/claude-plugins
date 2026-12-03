@@ -82,9 +82,12 @@ the mod's `git` tool and their own deposit tool, run in `dontAsk` (a call that
 would ask is refused rather than becoming a prompt nobody sees), and are hidden
 from the main model, as are the internal tools. Only code-reviewer and the
 refuter read CLAUDE.md: the first checks project guidelines, the second checks
-whether a cited rule is real. Model tiers are options defaulting to the
-session's model (`inherit`); a configured id goes on the type, since
-`$.agent.spawn` takes only the four aliases.
+whether a cited rule is real. Each role defaults to a model class rather
+than the session's model: lenses and the verifier opus at medium effort,
+refuters opus at high, lens selection haiku and grouping sonnet, both at
+medium. A session model behind a gateway can be one that spends its whole
+output budget thinking, which left grouping with no answer. A configured id
+goes on the type, since `$.agent.spawn` takes only the four aliases.
 
 ### Deposits, not reports
 
@@ -227,7 +230,7 @@ and is never sent again, as does a submit whose cleanup delete also fails.
   each finder reads it per file.
 - Lenses return at most two positive observations, and grouping keeps them by
   index.
-- comment-analyzer runs at medium effort; its checks are local.
+- Every lens runs at medium effort on opus; the refuter that checks it runs at high.
 - Considered and rejected: trimming the upstream-derived personas further
   (unmeasured quality risk), handing finders a selector-chosen subset of files
   (one slip drops a file from every lens), and running narrow lenses together

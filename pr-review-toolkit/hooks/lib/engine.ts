@@ -18,6 +18,11 @@ export const DEFAULT_OPTIONS: Options = {
   deltaFirst: true, memory: true,
 }
 
+// The model class each role runs on when its option is empty. Each environment maps the
+// aliases to its own models (on a gateway, ANTHROPIC_DEFAULT_*_MODEL), so no role depends on
+// the session's model.
+export const MODEL_CLASS = { finder: 'opus', refuter: 'opus', selection: 'haiku', grouping: 'sonnet' } as const
+
 const num = (v: unknown, d: number, min: number): number => (typeof v === 'number' && Number.isFinite(v) && v >= min ? Math.floor(v) : d)
 
 // The options as the plugin uses them: each field of the right type and range, else its

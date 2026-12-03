@@ -1,3 +1,4 @@
+import { MODEL_CLASS } from './engine'
 import { ROSTER } from './roster'
 
 // The agent types the review spawns, registered at session.start: one per lens, the
@@ -106,7 +107,7 @@ export type AgentSpecLike = {
 
 const COMPACT_WINDOW = 160000
 const READ_TOOLS = ['Read', 'Grep', 'Glob', TOOL.git]
-const model = (option: string): string => option.trim() || 'inherit'
+const model = (option: string, role: 'finder' | 'refuter'): string => option.trim() || MODEL_CLASS[role]
 
 // Every type the review registers. `personas` maps a lens to its persona text
 // (lenses/<name>.md); a lens without one is left out.
@@ -117,7 +118,7 @@ export function agentSpecs(personas: Record<string, string>, opts: AgentOptions)
     name: lensType(l.name),
     description: `Internal to pr-review-toolkit: the ${l.name} review lens. Spawned by the review pane only.`,
     prompt: `${SHARED_RULES}\n\n${FINDER_CONTRACT}\n\n## Your review lens\n\n${personas[l.name]!.trim()}`,
-    tools: [...READ_TOOLS, TOOL.findings], model: model(opts.finderModel), effort: l.effort, maxTurns: opts.finderMaxTurns,
+    tools: [...READ_TOOLS, TOOL.findings], model: model(opts.finderModel, 'finder'), effort: l.effort, maxTurns: opts.finderMaxTurns,
     ...(l.readsClaudeMd ? {} : { omitClaudeMd: true as const }),
   }))
   return [
@@ -125,12 +126,12 @@ export function agentSpecs(personas: Record<string, string>, opts: AgentOptions)
     {
       ...base, name: VERIFIER_TYPE, description: 'Internal to pr-review-toolkit: checks the reviewer\'s earlier asks. Spawned by the review pane only.',
       prompt: `${SHARED_RULES}\n\n${VERIFIER_TASK}\n\n${VERIFIER_CONTRACT}`,
-      tools: [...READ_TOOLS, TOOL.followup], model: model(opts.finderModel), effort: 'medium', maxTurns: opts.finderMaxTurns, omitClaudeMd: true,
+      tools: [...READ_TOOLS, TOOL.followup], model: model(opts.finderModel, 'finder'), effort: 'medium', maxTurns: opts.finderMaxTurns, omitClaudeMd: true,
     },
     {
       ...base, name: REFUTER_TYPE, description: 'Internal to pr-review-toolkit: tries to disprove review findings. Spawned by the review pane only.',
       prompt: `${SHARED_RULES}\n\n${REFUTER_TASK}\n\n${REFUTER_CONTRACT}`,
-      tools: [...READ_TOOLS, TOOL.refutation], model: model(opts.refuterModel), effort: 'high', maxTurns: opts.refuterMaxTurns,
+      tools: [...READ_TOOLS, TOOL.refutation], model: model(opts.refuterModel, 'refuter'), effort: 'high', maxTurns: opts.refuterMaxTurns,
     },
   ]
 }

@@ -224,7 +224,7 @@ Set in `/config` under the plugin.
 
 | Option | Default | |
 | --- | --- | --- |
-| Lens model / Refuter model / Utility model | the session's | An alias or a full id; the utility model selects lenses and groups findings |
+| Lens model / Refuter model / Utility model | opus / opus / haiku for selection, sonnet for grouping | An alias or a full id. Aliases resolve as `--model` does, so a gateway's `ANTHROPIC_DEFAULT_*_MODEL` applies. A utility class the session cannot use falls back to the session's model, with a warning |
 | Lens turn cap / Refuter turn cap | 60 / 40 | Most turns an agent takes |
 | Agent deadline (minutes) | 15 | A silent agent is stopped after this long |
 | Challenges per run | 12 | Critical first; 0 turns challenges off |

@@ -53,6 +53,8 @@ export type Spawn = { agentId: string; subagentType: string; name: string; promp
 export type World = {
   opened: PaneOpenArgs[]; writes: { key: string; args: Record<string, unknown> }[]
   prompts: string[]; logged: string[]; toasts: string[]
+  // The model each model call asked for, in order.
+  models: string[]
   // The review's agents: what was spawned, which ended (by id, the list's status), what
   // was stopped, and the types registered.
   spawns: Spawn[]; ended: Record<string, string>; stopped: string[]; types: string[]; viewed: (string | undefined)[]
@@ -66,10 +68,11 @@ export type World = {
 // `hold`: a promise every review write waits for before it is answered (a post that is
 // still in flight until the test lets it go); `holdModel`: the same for every model call
 // made while its `current` is set (a synthesis that is still being built); `calls` counts
-// the model calls made.
-export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string) => string | null } = {}): World {
+// the model calls made. `model` answers a call by its prompt and model; a throw is the engine
+// refusing to send it.
+export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string, model: string) => string | null } = {}): World {
   const w: World = {
-    opened: [], writes: [], prompts: [], logged: [], toasts: [], spawns: [], ended: {}, stopped: [], types: [], viewed: [], files: {},
+    opened: [], writes: [], prompts: [], logged: [], toasts: [], models: [], spawns: [], ended: {}, stopped: [], types: [], viewed: [], files: {},
     agent: (tail) => { const s = w.spawns.filter((x) => x.name.endsWith('-' + tail)).at(-1); if (!s) throw new Error('no agent ' + tail); return s.agentId },
   }
   on('process.run', async (_$, e) => {
@@ -88,7 +91,8 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
   on('model.complete', async (_$, e) => {
     if (opts.holdModel) opts.holdModel.calls = (opts.holdModel.calls ?? 0) + 1
     await opts.holdModel?.current
-    const text = opts.model?.(e.prompt) ?? null
+    w.models.push(e.model)
+    const text = opts.model?.(e.prompt, e.model) ?? null
     return { value: text === null ? { isAnswered: false as const, reason: 'empty-reply' as const, usage } : { isAnswered: true as const, text, usage } }
   })
   on('session.model', async () => ({ value: 'claude-test' }))

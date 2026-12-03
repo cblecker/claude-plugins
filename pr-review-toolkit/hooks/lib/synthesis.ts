@@ -153,7 +153,7 @@ export async function groupCandidates(io: Io, run: RunState, model: string): Pro
   const ids = ordered.map((c) => c.id)
   const out = await structuredCall(io, {
     model, system: 'You group code review findings. Output JSON only.', prompt: groupingPrompt(run),
-    maxTokens: 16000, effort: 'medium', timeoutMs: 300000, schema: GROUPING_SCHEMA,
+    maxTokens: 32000, effort: 'medium', timeoutMs: 300000, schema: GROUPING_SCHEMA,
   }, (j) => validateGrouping(j, ids, run.threads.map((t) => t.id), run.prior.map((p) => p.id), positives.length))
   if ('value' in out) {
     return { groups: numberGroups(out.value.groups, run.candidates), positives: [...new Set(out.value.keepPositives.map((i) => positives[i]!))] }

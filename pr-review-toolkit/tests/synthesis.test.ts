@@ -109,7 +109,7 @@ test('no candidates: no model call; positives are kept, each once', async () => 
 test('a valid answer groups the candidates, with the schema, the bounds and the given model', async () => {
   const io = ioWith(answers('{"groups":[{"members":["c3"],"priorId":"m1"},{"members":["c2","c1"],"title":"Merged","claim":"M","overlap":{"status":"overlaps","threadId":"T1"}}],"keepPositives":[1]}'))
   const out = await groupCandidates(io, run, 'm1')
-  expect(io.calls[0]).toMatchObject({ model: 'm1', maxTokens: 16000, effort: 'medium', timeoutMs: 300000, schema: GROUPING_SCHEMA })
+  expect(io.calls[0]).toMatchObject({ model: 'm1', maxTokens: 32000, effort: 'medium', timeoutMs: 300000, schema: GROUPING_SCHEMA })
   expect(out.failed).toBeUndefined()
   expect(out.positives).toEqual(['good errors'])
   expect(out.groups).toEqual([

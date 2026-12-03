@@ -23,7 +23,7 @@ test('parseSelection keeps known lenses, dedupes, forces code-reviewer first', (
 test('parseSelection fills efforts from the roster and moves a listed code-reviewer to the front', () => {
   const s = parseSelection('{"lenses":[{"name":"comment-analyzer","rationale":"docs"},{"name":"code-reviewer","rationale":"always"}]}')!
   expect(s.lenses.map((l) => [l.name, l.effort, l.rationale])).toEqual([
-    ['code-reviewer', 'high', 'always'],
+    ['code-reviewer', 'medium', 'always'],
     ['comment-analyzer', 'medium', 'docs'],
   ])
   expect(s.shape).toBeNull()

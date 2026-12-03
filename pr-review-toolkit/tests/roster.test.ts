@@ -6,8 +6,8 @@ test('the roster names the eight lenses, code-reviewer first', () => {
     'code-reviewer', 'silent-failure-hunter', 'pr-test-analyzer', 'comment-analyzer',
     'type-design-analyzer', 'security-reviewer', 'api-compat-reviewer', 'concurrency-reviewer',
   ])
-  expect(lensEffort('comment-analyzer')).toBe('medium')
-  expect(lensEffort('code-reviewer')).toBe('high')
+  expect(ROSTER.every((l) => l.effort === 'medium')).toBe(true)
+  expect(lensEffort('unknown')).toBe('medium')
   expect(ROSTER.filter((l) => l.readsClaudeMd).map((l) => l.name)).toEqual(['code-reviewer'])
 })
 

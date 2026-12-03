@@ -18,7 +18,7 @@ import type { Ended, Limits, SpawnOutcome, Step } from './lib/machine'
 import { agentSpecs, isOurType, lensType, REFUTER_TYPE, TOOL, typeName, VERIFIER_TYPE } from './lib/agents'
 import { finderPrompt, refuterPrompt, verifierPrompt } from './lib/prompts'
 import { GIT_USAGE, runGitTool } from './lib/git-tool'
-import { limitsFor, liveAgents, readOptions, usageOf } from './lib/engine'
+import { limitsFor, liveAgents, MODEL_CLASS, readOptions, usageOf } from './lib/engine'
 import type { Options } from './lib/engine'
 import { lensFile, ROSTER } from './lib/roster'
 import { validateRefutations } from './lib/validate'
@@ -283,7 +283,37 @@ function checkDetached($: EngineInterface, runId: string, ids: string[]) {
   void doCheck($, runId, ids).catch((err) => debug($, `review check failed: ${message(err)}`))
 }
 
-async function utilityModel($: EngineInterface): Promise<string> { return options.utilityModel || (await $.session.model()) }
+// A utility call's model: the option when set, else the role's class. A class the engine
+// refuses to send (an organization that blocks it) goes on the session's model instead,
+// and `fell` keeps both for the run's warning.
+type Fallback = { from?: string; to?: string }
+function utilityIo($: EngineInterface, role: 'selection' | 'grouping', fell: Fallback): { io: Io; model: string } {
+  const io = makeIo($)
+  if (options.utilityModel) return { io, model: options.utilityModel }
+  return {
+    model: MODEL_CLASS[role],
+    io: { ...io, complete: async (req) => {
+      if (fell.to) return io.complete({ ...req, model: fell.to })
+      try {
+        return await io.complete(req)
+      } catch (err) {
+        const session = await $.session.model()
+        if (!session || session === req.model) throw err
+        debug($, `review ${role} model ${req.model} refused, using the session's model: ${message(err)}`)
+        Object.assign(fell, { from: req.model, to: session })
+        return io.complete({ ...req, model: session })
+      }
+    } },
+  }
+}
+
+// The fallback's warning, on the run before the step's result lands (the board copies the
+// run's warnings when it is built).
+async function warnFallback($: EngineInterface, runId: string, step: string, fell: Fallback) {
+  if (!fell.from) return
+  const text = `${step} could not use the ${fell.from} model, so it ran on the session's model (${fell.to}).`
+  await setRun($, (r) => (r && r.runId === runId && !r.warnings.includes(text) ? { ...r, warnings: [...r.warnings, text] } : r))
+}
 
 async function doPrepare($: EngineInterface, runId: string, full = false) {
   const startedAt = await $.clock.now()
@@ -298,8 +328,11 @@ async function doPrepare($: EngineInterface, runId: string, full = false) {
 async function doSelect($: EngineInterface, runId: string) {
   const run = await getRun($)
   if (!run || run.runId !== runId || run.stage !== 'selecting') return
-  const selection = await selectLenses(makeIo($), run.diff, await utilityModel($))
+  const fell: Fallback = {}
+  const { io, model } = utilityIo($, 'selection', fell)
+  const selection = await selectLenses(io, run.diff, model)
   if (selection.reason) debug($, `review lens selection fell back to every lens: ${selection.reason}`)
+  await warnFallback($, runId, 'Lens selection', fell)
   await dispatch($, (r, l) => selected(r, runId, selection, l))
 }
 
@@ -384,8 +417,11 @@ async function doGroup($: EngineInterface, runId: string) {
     run = await getRun($)
     if (!run || run.runId !== runId || run.stage !== 'grouping') return
   }
-  const out = await groupCandidates(makeIo($), run, await utilityModel($))
+  const fell: Fallback = {}
+  const { io, model } = utilityIo($, 'grouping', fell)
+  const out = await groupCandidates(io, run, model)
   if (out.failed) debug($, `review grouping failed, findings listed unmerged: ${out.failed}`)
+  await warnFallback($, runId, 'Grouping', fell)
   await dispatch($, (r, l) => grouped(r, runId, out, l))
 }
 
