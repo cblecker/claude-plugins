@@ -108,7 +108,10 @@ test('buildBoard routes every group, applies this run\'s dismissals, and names l
   expect(b.reviewMeta.failedReviewers).toEqual(['pr-test-analyzer'])
   expect(b.reviewMeta.warnings).toContain('pr-test-analyzer did not complete, so the board is missing that coverage and the review is narrower than the reviewer list suggests.')
   expect(b.positiveObservations).toEqual(['nice'])
-  expect(buildBoard({ ...r, groupingFailed: true }, []).reviewMeta.warnings.some((w) => w.startsWith('The grouping step did not complete'))).toBe(true)
+  expect(buildBoard({ ...r, groupingFailed: true }, []).reviewMeta.warnings.some((w) => w.startsWith('The grouping step did not complete, so'))).toBe(true)
+  const failed = buildBoard({ ...r, groupingFailed: true, groupingError: 'unparseable reply' }, []).reviewMeta
+  expect(failed.groupingError).toBe('unparseable reply')
+  expect(failed.warnings.some((w) => w.startsWith('The grouping step did not complete (unparseable reply), so'))).toBe(true)
 })
 
 // ---- board edits ----

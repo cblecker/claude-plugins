@@ -109,7 +109,7 @@ export type LensSelection = { source: 'selector' | 'all-lenses-fallback'; ration
 export type ReviewMeta = {
   warnings: string[]; reviewerIsAuthor: boolean; selectedReviewers: string[]; lensEffort: Record<string, string>
   failedReviewers: string[]; lensSelection: LensSelection
-  threadCollectionFailed: boolean; reviewsCollectionFailed: boolean; groupingFailed: boolean
+  threadCollectionFailed: boolean; reviewsCollectionFailed: boolean; groupingFailed: boolean; groupingError?: string
 }
 export type Board = {
   recommendedToPost: BoardItem[]; discussionOnly: BoardItem[]; alreadyCovered: BoardItem[]; discarded: BoardItem[]
@@ -142,8 +142,9 @@ export type RunState = {
   slots: Record<string, Slot>
   candidates: Record<string, Candidate>; nextCandidate: number; positives: Record<string, string[]>
   verdicts: Verdict[] | null
-  // The grouping's decisions, and the positive observations it kept for the board.
-  groups: Group[]; groupingFailed?: boolean; keptPositives?: string[]; skipChallenges?: boolean
+  // The grouping's decisions, and the positive observations it kept for the board;
+  // groupingError says why a failed grouping failed.
+  groups: Group[]; groupingFailed?: boolean; groupingError?: string; keptPositives?: string[]; skipChallenges?: boolean
   // Board ids the person dismissed (Not posting, restorable), and the sections the person
   // moved items to: a re-route after an on-demand challenge leaves those where they are.
   dismissed: string[]; placed?: Record<string, BoardSection>

@@ -286,7 +286,8 @@ export function refuterSlots(run: RunState, groups: Group[], limits: Limits, fro
 // groups worth challenging; with none (or challenges skipped), the board is routed now.
 export function grouped(cur: RunState | null, runId: string, out: Grouped, limits: Limits): Step {
   if (!same(cur, runId) || cur.stage !== 'grouping') return keep(cur)
-  const run: RunState = { ...cur, groups: out.groups, keptPositives: out.positives, groupingFailed: !!out.failed }
+  const { groupingError: _stale, ...rest } = cur
+  const run: RunState = { ...rest, groups: out.groups, keptPositives: out.positives, groupingFailed: !!out.failed, ...(out.failed ? { groupingError: out.failed } : {}) }
   if (run.skipChallenges || limits.refuteCap <= 0) return routeRun(run)
   const picked = run.groups.filter((g) => challengeable(run, g))
     .sort((a, b) => groupRank(run, a) - groupRank(run, b) || Number(a.id.slice(1)) - Number(b.id.slice(1)))

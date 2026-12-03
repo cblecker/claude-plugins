@@ -163,6 +163,14 @@ test('grouping queues refuters for critical and important groups, critical first
   expect(run.keptPositives).toEqual(['p'])
 })
 
+test('a failed grouping keeps its reason, and a later grouping that succeeds clears it', () => {
+  const failed = grouped(groupedRun(), 'r1', { groups, positives: [], failed: 'unparseable reply' }, L({ refuteCap: 0 })).run!
+  expect(failed).toMatchObject({ groupingFailed: true, groupingError: 'unparseable reply' })
+  const regrouped = grouped({ ...groupedRun(), groupingError: 'unparseable reply' }, 'r1', { groups, positives: [] }, L({ refuteCap: 0 })).run!
+  expect(regrouped.groupingFailed).toBe(false)
+  expect(regrouped).not.toHaveProperty('groupingError')
+})
+
 test('refuters take one file cluster each, at most groupsPerRefuter groups', () => {
   const run = groupedRun()
   const slots = refuterSlots(run, [G('F1', 'c1'), G('F2', 'c2'), G('F5', 'c6')], L({ groupsPerRefuter: 1 }))
