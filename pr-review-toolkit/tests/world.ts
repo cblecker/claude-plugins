@@ -1,4 +1,4 @@
-import type { On, PaneOpenArgs } from 'claude-code'
+import type { AgentStatus, On, PaneOpenArgs } from 'claude-code'
 
 // The engine beneath the plugin for the pane's mounted tests: a checkout of o/r#1 at
 // HEAD (git answered by argv prefix), its GitHub side with no threads or reviews and
@@ -8,6 +8,8 @@ import type { On, PaneOpenArgs } from 'claude-code'
 
 export const HEAD = 'a'.repeat(40)
 export const MB = 'b'.repeat(40)
+export const A_GO = ['package a', '', 'func parse(s string) []string {', '\treturn split(s)[:1]', '}'].join('\n')
+export const B_GO = ['package b', '', 'func load() {', '\t_ = os.ReadFile(p)', '}'].join('\n')
 
 export const PANE = { plugin: 'pr-review-toolkit', component: 'Pane', requestId: 'pr-review', viewport: { columns: 120, rows: 40 },
   props: { title: 'PR review', isFocused: true, bodyColumns: 100, placement: 'inline', scroll: { offset: 0, bodyRows: 30 }, view: {} } } as const
@@ -28,6 +30,12 @@ const GIT: Record<string, ReturnType<typeof proc>> = {
   'diff --shortstat': proc(' 2 files changed, 5 insertions(+), 1 deletion(-)\n'),
   // The posting plan's anchor check: a.go's change covers lines 1-4.
   '-c core.quotePath=false --literal-pathspecs diff': proc('diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,2 +1,4 @@\n x\n+y\n+z\n x\n'),
+  // Delta-first: the baseline commit is there, and nothing changed since it.
+  'cat-file -e': proc(''),
+  '-c core.quotePath=false --literal-pathspecs diff --name-only': proc(''),
+  // The files at the head, for the quote checks.
+  [`show ${HEAD}:a.go`]: proc(A_GO),
+  [`show ${HEAD}:b.go`]: proc(B_GO),
 }
 const GIT_KEYS = Object.keys(GIT).sort((a, b) => b.length - a.length)
 
@@ -41,9 +49,17 @@ const GITHUB: Record<string, unknown> = {
   ...Object.fromEntries(WRITES.map((key) => [key, { ok: true }])),
 }
 
+export type Spawn = { agentId: string; subagentType: string; name: string; prompt: string; cwd?: string }
 export type World = {
   opened: PaneOpenArgs[]; writes: { key: string; args: Record<string, unknown> }[]
   prompts: string[]; logged: string[]; toasts: string[]
+  // The review's agents: what was spawned, which ended (by id, the list's status), what
+  // was stopped, and the types registered.
+  spawns: Spawn[]; ended: Record<string, string>; stopped: string[]; types: string[]; viewed: (string | undefined)[]
+  // What the plugin wrote with $.fs.write, by path.
+  files: Record<string, string>
+  // The agent of a lens or a refuter slot, by its spawn name's tail (`lens-code-reviewer`, `refuter-1`).
+  agent: (tail: string) => string
 }
 
 // `placed: false` answers every pane open as a narrow terminal does: open, not drawn.
@@ -51,8 +67,11 @@ export type World = {
 // still in flight until the test lets it go); `holdModel`: the same for every model call
 // made while its `current` is set (a synthesis that is still being built); `calls` counts
 // the model calls made.
-export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number } } = {}): World {
-  const w: World = { opened: [], writes: [], prompts: [], logged: [], toasts: [] }
+export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string) => string | null } = {}): World {
+  const w: World = {
+    opened: [], writes: [], prompts: [], logged: [], toasts: [], spawns: [], ended: {}, stopped: [], types: [], viewed: [], files: {},
+    agent: (tail) => { const s = w.spawns.filter((x) => x.name.endsWith('-' + tail)).at(-1); if (!s) throw new Error('no agent ' + tail); return s.agentId },
+  }
   on('process.run', async (_$, e) => {
     const line = e.argv.slice(1).join(' ')
     const key = GIT_KEYS.find((k) => line === k || line.startsWith(k + ' '))
@@ -65,7 +84,45 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
     if (WRITES.includes(key)) { w.writes.push({ key, args: e.args }); await opts.hold }
     return { value: { content: [{ type: 'text' as const, text: JSON.stringify(GITHUB[key]) }], isError: false } }
   })
-  on('model.complete', async () => (opts.holdModel && (opts.holdModel.calls = (opts.holdModel.calls ?? 0) + 1), await opts.holdModel?.current, { value: { isAnswered: false as const, reason: 'empty-reply' as const, usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }))
+  const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+  on('model.complete', async (_$, e) => {
+    if (opts.holdModel) opts.holdModel.calls = (opts.holdModel.calls ?? 0) + 1
+    await opts.holdModel?.current
+    const text = opts.model?.(e.prompt) ?? null
+    return { value: text === null ? { isAnswered: false as const, reason: 'empty-reply' as const, usage } : { isAnswered: true as const, text, usage } }
+  })
+  on('session.model', async () => ({ value: 'claude-test' }))
+  on('ui.view', async (_$, e) => { w.viewed.push(e.agentId); return { value: {} } })
+  // The engine beneath the review's agents: types register, spawns start, the list says
+  // which have ended, TaskStop is recorded.
+  on('agent.register', async (_$, e) => { w.types.push(e.name); return { value: { agent: 'pr-review-toolkit:' + e.name } } })
+  on('agent.limits', async () => ({ value: { concurrent: 20, depth: 3, isBackgroundEnabled: true } }))
+  on('agent.spawn', async (_$, e) => {
+    const agentId = 'ag' + (w.spawns.length + 1)
+    // Beneath the plugins, a spawn arrives as the Agent tool's input.
+    const raw = e as unknown as { subagent_type?: string; subagentType?: string }
+    w.spawns.push({ agentId, subagentType: String(raw.subagent_type ?? raw.subagentType), name: String(e.name ?? ''), prompt: e.prompt, cwd: e.cwd })
+    return { model: 'claude-test', agentId }
+  })
+  on('agent.list', async () => ({ value: w.spawns.map((s) => ({ id: s.agentId, name: s.name, type: s.subagentType, status: (w.ended[s.agentId] ?? 'running') as AgentStatus, description: '', kind: 'local_agent' as const, taskStatus: 'running' as const, label: '', startTime: 0, cwd: '/w', tokenCount: 0, tokenSamples: [], hasRow: false, usage: [{ ...usage, input_tokens: 100, output_tokens: 10, model: 'claude-test' }], cost: { usd: 0.01 } })) }))
+  on('tool.call', { tool: 'TaskStop' }, async (_$, e) => { const id = String((e as { task_id?: unknown }).task_id); w.stopped.push(id); w.ended[id] = 'killed'; return { result: { message: 'stopped' } } })
+  // Files: what the plugin wrote (the data folder) reads back; anything else is a persona or the rules.
+  on('fs.write', async (_$, e) => { w.files[String(e.path)] = String(e.text); return { value: undefined } })
+  on('fs.read', async (_$, e) => {
+    const p = String(e.path)
+    if (p in w.files) return { value: w.files[p]! }
+    if (p.startsWith('/data/')) throw new Error('ENOENT: ' + p)
+    return { value: p.endsWith('drafting.md') ? 'DRAFTING RULES' : 'PERSONA ' + p.split('/').pop() }
+  })
+  on('fs.exists', async (_$, e) => ({ value: String(e.path) === '/w' || String(e.path) in w.files }))
+  on('fs.remove', async (_$, e) => { delete w.files[String(e.path)]; return { value: undefined } })
+  on('process.hookEnv', async () => ({ value: { CLAUDE_PLUGIN_DATA: '/data', CLAUDE_CODE_SESSION_ID: 's1' } }))
+  on('tool.register', async (_$, e) => ({ value: { tool: 'mcp__pr-review-toolkit__' + e.name } }))
+  on('command.register', async (_$, e) => ({ value: { command: e.name } }))
+  // What the engine does beneath the plugin as a session ends or (re)starts.
+  on('session.end', async (_$, e) => ({ sessionId: e.sessionId }))
+  on('session.start', async (_$, e) => ({ cwd: e.cwd }))
+  on('turn.complete', async (_$, e) => ({ text: e.answer }))
   on('ui.open', async (_$, e) => {
     w.opened.push(e)
     return { value: opts.placed === false ? { isPlaced: false as const, reason: 'the terminal is 100 columns wide; an unasked pane needs 144' } : { isPlaced: true as const } }

@@ -1,0 +1,15 @@
+{
+  "repository": "anthropics/claude-plugins-official",
+  "path": "plugins/pr-review-toolkit/agents",
+  "recordedAt": "2026-12-02",
+  "lenses": {
+    "code-reviewer": { "file": "code-reviewer.md", "blob": "834b70c21f1f1bd4d01b8025bc830bf00887f2e7" },
+    "silent-failure-hunter": { "file": "silent-failure-hunter.md", "blob": "b8a8dfa41e18ef6ac801ae64be38b2508aa04f44" },
+    "pr-test-analyzer": { "file": "pr-test-analyzer.md", "blob": "05b342b9175af85c5d7404bac67f5c62da375aa2" },
+    "comment-analyzer": { "file": "comment-analyzer.md", "blob": "41ab074f50953c1f0fed5cf1972c9d2f36a97b31" },
+    "type-design-analyzer": { "file": "type-design-analyzer.md", "blob": "9c17fec6b276cbe42f80b5e96e21e016b59c8e06" },
+    "security-reviewer": "custom",
+    "api-compat-reviewer": "custom",
+    "concurrency-reviewer": "custom"
+  }
+}

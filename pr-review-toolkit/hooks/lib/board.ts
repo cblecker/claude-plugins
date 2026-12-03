@@ -1,48 +1,18 @@
 import type {
-  Board, BoardItem, BoardSection, ChangeSummary, Delta, Finding, FollowUpBoard, FollowUpContext, FollowUpItem,
-  LensSelection, Location, ReviewOverlap, RunState, Thread, Verdict,
+  Board, BoardItem, BoardSection, Candidate, ChangeSummary, Delta, FollowUpBoard, FollowUpContext, FollowUpItem,
+  Group, ItemVerdict, LensSelection, Location, ReviewOverlap, RunState, Thread, Verdict,
 } from './types'
+import { RANK, route } from './rubric'
 import { REVIEWS_FAILED, THREADS_FAILED } from './warnings'
 
-// The review board: a port of the pre-3.0 review-pr workflow's routing and
-// finalizeBoard, as pure functions over the run. The workflow's module globals
-// (the follow-up delta, whether the reviewer opened the PR) are parameters.
+// The review board, as pure functions over the run: each group becomes one item, built
+// from its members and its refutation, and the rubric (rubric.ts) places it.
 
 export const BOARD_SECTIONS: readonly BoardSection[] = ['recommendedToPost', 'discussionOnly', 'alreadyCovered', 'discarded']
 
-// The synthesizer's decisions, by index into its input findings (see synthesis.ts).
-// validateSynthesis checks findings and section only; the other fields are model
-// output of any type, read here only when they are strings.
-export type SynthesisGroup = {
-  findings: number[]; section: string
-  overlap?: unknown; title?: unknown; claim?: unknown; note?: unknown
-}
-export type Synthesized = { groups: SynthesisGroup[]; keepPositives?: number[] }
-
-export type BoardContext = {
-  threads: Thread[]; threadCollectionFailed: boolean; reviewsCollectionFailed: boolean; synthesisFailed: boolean
-  followUp: FollowUpBoard | null; followUpDelta: Delta | null; summary: ChangeSummary
-  selectedReviewers: string[]; lensEffort: Record<string, string>; failedReviewers: string[]; lensSelection: LensSelection
-  reviewerIsAuthor: boolean
-  // The run's prepare-time warnings (run.warnings), printed first; and how many of the
-  // reviewer's reviews were read, so a partial read is not reported as a failed one.
-  warnings?: string[]; reviewCount?: number
-}
-
-const SEVERITY_ORDER: Record<string, number> = { critical: 0, important: 1, suggestion: 2 }
-export function compareFindings(a: { severity?: string; confidence?: number }, b: { severity?: string; confidence?: number }): number {
-  const sevDiff = (SEVERITY_ORDER[a.severity ?? ''] ?? 3) - (SEVERITY_ORDER[b.severity ?? ''] ?? 3)
-  if (sevDiff !== 0) return sevDiff
-  return (b.confidence || 0) - (a.confidence || 0)
-}
-
-export function sortFindings<T extends { severity?: string; confidence?: number }>(arr: T[]): void {
-  arr.sort(compareFindings)
-}
-
-function asNumber(value: unknown, fallback: number): number {
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : fallback
+// Board order within a section: severity, then board id.
+export function compareItems(a: { severity: string; id: string }, b: { severity: string; id: string }): number {
+  return (RANK[a.severity as keyof typeof RANK] ?? 3) - (RANK[b.severity as keyof typeof RANK] ?? 3) || Number(a.id.slice(1)) - Number(b.id.slice(1))
 }
 
 function uniq(values: (string | undefined | null)[] | undefined): string[] {
@@ -63,124 +33,35 @@ export function knownResolved(value: unknown): boolean | undefined {
   return typeof value === 'boolean' ? value : undefined
 }
 
-type Group = { members: number[]; section?: string; overlap?: unknown; title?: string; claim?: string; note?: string }
-
-// A model-supplied text field: kept only when it is a string. A wrong type in a
-// cosmetic field does not fail the synthesis; the field is just not used.
-const text = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
-// While the board is built an overlap still names its thread; the id is dropped once
-// it has served the follow-up cross-reference.
-type Overlap = ReviewOverlap & { threadId?: string }
-type Item = Omit<BoardItem, 'id' | 'existingReviewOverlap'> & { id?: string; existingReviewOverlap?: Overlap }
-
-// Every finding index lands in exactly one group, the first that claims it;
-// indexes the synthesizer dropped (or every index, when synthesis failed)
-// become groups of one, routed on their own severity and confidence.
-function synthesisGroups(synthesized: Synthesized | null, findingCount: number): Group[] {
-  const claimed = new Set<number>()
-  const claim = (index: unknown): index is number => {
-    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= findingCount || claimed.has(index)) return false
-    claimed.add(index)
-    return true
+// Thread identity comes only from the collected record for the thread id the grouping
+// named, so commentId, isResolved, and the descriptors always describe one real thread.
+function reviewOverlap(group: Group, threads: Thread[]): (ReviewOverlap & { threadId: string }) | undefined {
+  const o = group.overlap
+  const thread = o ? threads.find((t) => t.id === o.threadId) : undefined
+  if (!o || !thread) return undefined
+  return {
+    status: o.status, threadId: thread.id, commentId: thread.commentId || undefined, isResolved: knownResolved(thread.isResolved),
+    threadAuthor: thread.author || undefined, threadPath: thread.path || undefined,
+    threadLine: thread.line != null ? thread.line : thread.originalLine,
+    ...(o.rationale ? { rationale: o.rationale } : {}),
   }
-  const groups: Group[] = []
-  const raw = synthesized && Array.isArray(synthesized.groups) ? synthesized.groups : []
-  raw.forEach((group) => {
-    if (!group || !Array.isArray(group.findings)) return
-    const members = group.findings.filter((index) => claim(index))
-    if (members.length === 0) return
-    // Rewritten text is accepted only where it merges several findings; a
-    // lone finding keeps the specialist's own words.
-    const merged = members.length > 1
-    groups.push({
-      members,
-      section: group.section,
-      overlap: group.overlap,
-      title: merged ? text(group.title) : undefined,
-      claim: merged ? text(group.claim) : undefined,
-      note: text(group.note),
-    })
-  })
-  for (let index = 0; index < findingCount; index++) {
-    if (claim(index)) groups.push({ members: [index] })
-  }
-  return groups
 }
 
-// Thread identity comes only from the collector's record for the thread id
-// the synthesizer named, so commentId, isResolved, and the descriptors always
-// describe one real thread. An 'overlaps' id that matches no thread keeps the
-// status but carries no reply target, which the posting preview flags;
-// 'already_covered' hides the finding, so it needs a real thread.
-function reviewOverlap(raw: unknown, threads: Thread[]): Overlap | undefined {
-  if (!raw || typeof raw !== 'object') return undefined
-  const overlap = raw as { status?: unknown; threadId?: unknown; rationale?: unknown }
-  if (overlap.status !== 'overlaps' && overlap.status !== 'already_covered') return undefined
-  const threadId = text(overlap.threadId)
-  const thread = threadId ? threads.find((t) => t && t.id === threadId) : null
-  if (overlap.status === 'already_covered' && !thread) return undefined
-  const result: Overlap = { status: overlap.status }
-  if (thread) {
-    Object.assign(result, {
-      threadId: thread.id,
-      commentId: thread.commentId || undefined,
-      isResolved: knownResolved(thread.isResolved),
-      threadAuthor: thread.author || undefined,
-      threadPath: thread.path || undefined,
-      threadLine: thread.line != null ? thread.line : thread.originalLine,
-    })
-  }
-  const rationale = text(overlap.rationale)
-  if (rationale) result.rationale = rationale
-  return result
+// The member that leads a group: the most severe whose quote was found, else the most
+// severe; first sight breaks ties.
+export function leadOf(group: Group, candidates: Record<string, Candidate>): Candidate | undefined {
+  const members = group.members.map((m) => candidates[m]).filter((c): c is Candidate => !!c)
+  const order = (c: Candidate) => (c.check?.quote === 'missing' ? 10 : 0) + RANK[c.severity]
+  return members.sort((a, b) => order(a) - order(b) || Number(a.id.slice(1)) - Number(b.id.slice(1)))[0]
 }
 
-function joinDistinct(values: unknown[]): string {
-  const parts: string[] = []
-  values.forEach((value) => {
-    const text = String(value || '').trim()
-    if (text && !parts.some((existing) => existing.indexOf(text) !== -1)) parts.push(text)
-  })
-  return parts.join('\n\n')
-}
-
-// The most severe, most confident member leads; the others add their
-// distinct evidence and fixes. Empty fields are omitted, not filled.
-function boardItem(group: Group, findings: Finding[], threads: Thread[]): Item {
-  const members = group.members.map((index) => findings[index]!)
-  const lead = members.slice().sort(compareFindings)[0]!
-  const item: Item = {
-    lens: uniq([lead.lens].concat(members.map((finding) => finding.lens))).join(', '),
-    title: group.title || lead.title,
-    severity: lead.severity,
-    confidence: asNumber(lead.confidence, 0),
-    location: lead.location,
-    claim: group.claim || lead.claim,
-    evidence: joinDistinct(members.map((finding) => finding.evidence)),
-    whyItMatters: joinDistinct(members.map((finding) => finding.whyItMatters)),
-    suggestedFix: joinDistinct(members.map((finding) => finding.suggestedFix)),
-  }
-  const fields = item as Record<string, unknown>
-  Object.keys(fields).forEach((key) => {
-    if (fields[key] === '' || fields[key] == null) delete fields[key]
-  })
-  const overlap = reviewOverlap(group.overlap, threads)
-  if (overlap) item.existingReviewOverlap = overlap
-  if (group.note) item.routingNote = group.note
-  return item
-}
-
-function baseSection(item: Item, preferredSection: string | undefined): BoardSection {
-  const overlap: Partial<Overlap> = item.existingReviewOverlap || {}
-  if (preferredSection === 'discarded') return 'discarded'
-  if (overlap.status === 'already_covered') return 'alreadyCovered'
-  // An 'overlaps' status stays on the item as an annotation; the finding is
-  // routed on its own merit and posts as a thread reply when selected. A
-  // preferred alreadyCovered without a verified thread routes on merit too.
-  if (preferredSection !== 'alreadyCovered' && (BOARD_SECTIONS as readonly string[]).indexOf(preferredSection ?? '') !== -1) return preferredSection as BoardSection
-  if (asNumber(item.confidence, 0) < 50) return 'discarded'
-  if ((item.severity === 'critical' || item.severity === 'important') && asNumber(item.confidence, 0) >= 80) return 'recommendedToPost'
-  return 'discussionOnly'
+// The group's challenge outcome, as the rubric reads it.
+// A refutation counts first: an unanchored item can still be challenged on demand.
+export function itemVerdict(group: Group, lead: Candidate): ItemVerdict {
+  if (group.refutation) return group.refutation.verdict
+  if (lead.check?.quote === 'missing') return 'unanchored'
+  if (group.challenge === 'failed') return 'failed'
+  return 'not-challenged'
 }
 
 // Whether a finding's location changed since the reviewer's last review, from
@@ -197,139 +78,107 @@ function changedSinceReview(location: Location | undefined, delta: Delta | null)
   return file.hunks.some((hunk) => Array.isArray(hunk) && line >= hunk[0] && line <= hunk[1])
 }
 
-// Follow-up demotion: code unchanged since the reviewer's own last review was
-// already reviewed once, so a non-critical finding there is not re-recommended.
-// It is demoted, not dropped, with the reason on the item — the user can
-// promote it back from the board.
-function routeSection(item: Item, preferredSection: string | undefined, followUp: FollowUpBoard | null, memberLocations: (Location | undefined)[], followUpDelta: Delta | null): BoardSection {
-  if (followUp) {
-    // A merged concern is changed when any member's location is, unchanged
-    // only when every member's is, and otherwise unknown.
-    const states = (memberLocations && memberLocations.length ? memberLocations : [item.location])
-      .map((location) => changedSinceReview(location, followUpDelta))
-    const changed = states.includes(true) ? true : states.every((state) => state === false) ? false : undefined
-    if (changed !== undefined) item.changedSinceLastReview = changed
-  }
-  const section = baseSection(item, preferredSection)
-  if (section !== 'recommendedToPost') return section
-  if (followUp && item.changedSinceLastReview === false && item.severity !== 'critical') {
-    item.routingNote = 'Code unchanged since your review at ' + followUp.reviewedCommit.slice(0, 7) + '.'
-    return 'discussionOnly'
-  }
-  return section
-}
-
 function followUpItemForThread(followUp: FollowUpBoard | null, threadId: string | undefined): FollowUpItem | null {
   if (!followUp || !threadId) return null
   return followUp.items.find((item) => item && item.threadId === threadId) || null
 }
 
-// Not-posting sections render as one-liners, so their items carry no long
-// text; the claim stays so a promoted finding can still be drafted.
-const NOT_POSTING_FIELDS = ['id', 'lens', 'title', 'severity', 'confidence', 'location', 'claim', 'existingReviewOverlap', 'followUpItemId', 'routingNote'] as const
+export type BoardContext = {
+  // Memory: groups whose earlier dismissal still stands (the code there is unchanged).
+  dismissedUnchanged?: (group: Group) => boolean
+}
 
-function compactItem(item: BoardItem): BoardItem {
-  const compact: Record<string, unknown> = {}
-  NOT_POSTING_FIELDS.forEach((key) => {
-    if (item[key] !== undefined) compact[key] = item[key]
+// One group's board item and the section the rubric gives it. The lead member's fields
+// are the item's; a merged group's title and claim are the grouping's; distinct fixes
+// from every member are kept.
+export function routeGroup(run: RunState, group: Group, context: BoardContext = {}): { item: BoardItem; section: BoardSection } | null {
+  const lead = leadOf(group, run.candidates)
+  if (!lead) return null
+  const members = group.members.map((m) => run.candidates[m]).filter((c): c is Candidate => !!c)
+  // A member whose quote was not found does not set the group's severity when another's was.
+  const anchored = members.filter((c) => c.check?.quote !== 'missing')
+  const severity = (anchored.length ? anchored : members).reduce((s, c) => (RANK[c.severity] < RANK[s] ? c.severity : s), lead.severity)
+  const verdict = itemVerdict(group, lead)
+  const location: Location = lead.line !== undefined ? { path: lead.path, line: lead.line } : { path: lead.path }
+  const fullFollowUp = run.scope.mode === 'full' && !!run.followUp
+  const states = fullFollowUp ? members.map((c) => changedSinceReview({ path: c.path, ...(c.line !== undefined ? { line: c.line } : {}) }, followUpDeltaOf(run.followUp))) : []
+  const changed = !fullFollowUp ? undefined : states.includes(true) ? true : states.length && states.every((x) => x === false) ? false : undefined
+  const overlap = reviewOverlap(group, run.threads)
+  const outsideDiff = lead.check?.inDiff === false ? true : lead.check?.inDiff === true ? false : null
+  const r = route({
+    severity, verdict, refutation: group.refutation, covered: overlap?.status === 'already_covered',
+    dismissedUnchanged: context.dismissedUnchanged?.(group) ?? false, outsideDiff,
+    unchangedSinceReview: changed === false, reviewedCommit: run.followUp?.reviewedCommit,
   })
-  return compact as BoardItem
+  const fixes = uniq(members.map((c) => c.suggestedFix))
+  const item: BoardItem = {
+    id: group.id, lens: uniq([lead.lens, ...members.map((c) => c.lens)]).join(', '), title: group.title || lead.title,
+    severity: r.severity, location, claim: group.claim || lead.claim, failureScenario: lead.failureScenario, wrongIf: lead.wrongIf,
+    members: group.members, verdict,
+  }
+  if (lead.quote) item.quote = lead.quote
+  if (fixes.length) item.suggestedFix = fixes.join('\n\n')
+  if (group.refutation) item.refutation = group.refutation
+  if (r.flags.length) item.flags = r.flags
+  if (r.note && r.section !== 'recommendedToPost') item.routingNote = r.note
+  if (changed !== undefined) item.changedSinceLastReview = changed
+  if (outsideDiff) item.outsideDiff = true
+  if (overlap) {
+    const { threadId, ...rest } = overlap
+    item.existingReviewOverlap = rest
+    // A finding that overlaps one of the reviewer's own threads follows up on it.
+    const followUp = run.followUp ? followUpBoard(run.followUp, run.verdicts, false) : null
+    const p = followUpItemForThread(followUp, threadId)
+    if (p) item.followUpItemId = p.id
+  }
+  return { item, section: r.section }
 }
 
-// Synthesis keeps positive observations by index into its input; invalid or
-// repeated indexes are dropped. Without a synthesis result every distinct
-// observation is kept.
-function keptPositives(synthesized: Synthesized | null, positives: string[]): string[] {
-  if (!synthesized || !Array.isArray(synthesized.keepPositives)) return uniq(positives)
-  return uniq(synthesized.keepPositives
-    .filter((index) => Number.isInteger(index) && index >= 0 && index < positives.length)
-    .map((index) => positives[index]))
-}
-
-// Degradation warnings are finished sentences, so the board prints each one
-// whenever its flag is set instead of relying on the model to notice it. The
-// flags stay in reviewMeta and followUp for the menus that branch on them.
-// A partial thread or review read keeps what it got and says so in the run's
-// own warnings; the "could not be collected" sentences are for a read that got
-// nothing.
-function reviewWarnings(context: BoardContext): string[] {
+// Degradation warnings are finished sentences, so the board prints each one whenever its
+// cause holds.
+function reviewWarnings(run: RunState, failedReviewers: string[], reviewerIsAuthor: boolean, followUp: FollowUpBoard | null): string[] {
   const warnings: string[] = []
-  if (context.lensSelection && context.lensSelection.source === 'all-lenses-fallback') {
-    warnings.push('The lens selector returned invalid output, so every lens ran.')
-  }
-  if (context.failedReviewers && context.failedReviewers.length) {
-    warnings.push(context.failedReviewers.join(', ') + ' did not complete, so the board is missing that coverage and the review is narrower than the reviewer list suggests.')
-  }
-  if (context.threadCollectionFailed && !(context.threads && context.threads.length)) {
-    warnings.push(THREADS_FAILED)
-  }
-  if (context.synthesisFailed) {
-    warnings.push('The synthesis step did not complete, so duplicate findings from different lenses are listed separately, overlap with existing threads was not checked, and sections come from severity and confidence alone.')
-  }
-  if (context.reviewsCollectionFailed && !context.reviewCount) {
-    warnings.push(REVIEWS_FAILED)
-  }
-  if (context.reviewerIsAuthor) {
-    warnings.push('You opened this PR, so your own threads and comments are author notes and follow-up mode is off.')
-  }
-  const followUp = context.followUp
-  if (followUp && followUp.verifierFailed) {
-    warnings.push('The follow-up verifier did not complete, so every thread is unverifiable and review-summary asks were not checked.')
-  } else if (followUp && followUp.reviewedCommit && !followUp.deltaAvailable) {
-    warnings.push('What changed since your review could not be determined (usually because the branch was rewritten), so follow-up verdicts rest on the current code only.')
-  }
+  if (run.lensSource === 'all-lenses-fallback') warnings.push('The lens selector returned invalid output, so every lens ran.')
+  if (failedReviewers.length) warnings.push(failedReviewers.join(', ') + ' did not complete, so the board is missing that coverage and the review is narrower than the reviewer list suggests.')
+  if (run.threadCollectionFailed && !run.threads.length) warnings.push(THREADS_FAILED)
+  if (run.groupingFailed) warnings.push('The grouping step did not complete, so duplicate findings from different lenses are listed separately, overlap with existing threads was not checked, and earlier dismissals were not applied.')
+  if (run.reviewsCollectionFailed && !run.reviews.length) warnings.push(REVIEWS_FAILED)
+  if (run.memoryFailed) warnings.push('Earlier runs on this PR could not be read, so earlier dismissals were not applied.')
+  if (reviewerIsAuthor) warnings.push('You opened this PR, so your own threads and comments are author notes and follow-up mode is off.')
+  if (followUp && followUp.verifierFailed) warnings.push('The follow-up verifier did not complete, so every thread is unverifiable and review-summary asks were not checked.')
+  else if (followUp && followUp.reviewedCommit && !followUp.deltaAvailable) warnings.push('What changed since your review could not be determined (usually because the branch was rewritten), so follow-up verdicts rest on the current code only.')
   return warnings
 }
 
-// Route every group, then number the items F1.. once, in section order after
-// sorting: every later action keys on these ids. Board warnings are the run's
-// prepare-time warnings followed by the flag-derived ones, each said once.
-export function finalizeBoard(synthesized: Synthesized | null, findings: Finding[], positives: string[], context: BoardContext): Board {
-  const sections: Record<BoardSection, Item[]> = { recommendedToPost: [], discussionOnly: [], alreadyCovered: [], discarded: [] }
-  synthesisGroups(synthesized, findings.length).forEach((group) => {
-    const item = boardItem(group, findings, context.threads)
-    const memberLocations = group.members.map((index) => findings[index] && findings[index]!.location)
-    sections[routeSection(item, group.section, context.followUp, memberLocations, context.followUpDelta)].push(item)
-  })
-
-  let nextId = 1
-  const numberedSections = {} as Record<BoardSection, BoardItem[]>
-  BOARD_SECTIONS.forEach((section) => {
-    sortFindings(sections[section])
-    numberedSections[section] = sections[section].map((item) => {
-      const numbered: Item & { id: string } = Object.assign({ id: 'F' + nextId++ }, item)
-      // A finding that overlaps one of the reviewer's own threads is a
-      // follow-up on that thread; the board cross-references it by P id.
-      const overlap = numbered.existingReviewOverlap
-      const followUpItem = followUpItemForThread(context.followUp, overlap && overlap.threadId)
-      if (followUpItem) numbered.followUpItemId = followUpItem.id
-      // The thread id served only this cross-reference; reply targets use
-      // commentId.
-      if (overlap) {
-        const { threadId: _threadId, ...rest } = overlap
-        numbered.existingReviewOverlap = rest
-      }
-      // A routing note explains why a finding is not recommended.
-      if (section === 'recommendedToPost') delete numbered.routingNote
-      return section === 'alreadyCovered' || section === 'discarded' ? compactItem(numbered) : numbered
-    })
-  })
-
+// The board for a run whose groups have settled: every group routed by the rubric, then
+// the person's earlier dismissals in this run applied.
+export function buildBoard(run: RunState, positives: string[], context: BoardContext = {}): Board {
+  const sections: Record<BoardSection, BoardItem[]> = { recommendedToPost: [], discussionOnly: [], alreadyCovered: [], discarded: [] }
+  for (const group of run.groups) {
+    const routed = routeGroup(run, group, context)
+    if (!routed) continue
+    if (run.dismissed.includes(group.id)) sections.discarded.push({ ...routed.item, routingNote: DISMISSED })
+    else sections[routed.section].push(routed.item)
+  }
+  for (const s of BOARD_SECTIONS) sections[s].sort(compareItems)
+  const failedReviewers = Object.values(run.slots).filter((s) => s.role === 'finder' && !s.deposited).map((s) => s.lens ?? 'a lens')
+  const verifierFailed = Object.values(run.slots).some((s) => s.role === 'verifier' && !s.deposited)
+  const login = run.reviewerLogin || ''
+  const reviewerIsAuthor = login !== '' && login.toLowerCase() === String(run.pr.author || '').toLowerCase()
+  const followUp = run.followUp ? followUpBoard(run.followUp, run.verdicts, verifierFailed) : null
+  const lensSelection: LensSelection = { source: run.lensSource, rationales: Object.fromEntries(run.lenses.filter((l) => l.rationale).map((l) => [l.name, l.rationale])) }
   return {
-    ...numberedSections,
-    positiveObservations: keptPositives(synthesized, positives),
-    summary: context.summary,
-    followUp: context.followUp || null,
+    ...sections,
+    positiveObservations: positives,
+    summary: run.summary as ChangeSummary,
+    followUp,
     reviewMeta: {
-      warnings: uniq([...(context.warnings || []), ...reviewWarnings(context)]),
-      reviewerIsAuthor: !!context.reviewerIsAuthor,
-      selectedReviewers: context.selectedReviewers,
-      lensEffort: context.lensEffort,
-      failedReviewers: context.failedReviewers,
-      lensSelection: context.lensSelection,
-      threadCollectionFailed: !!context.threadCollectionFailed,
-      reviewsCollectionFailed: !!context.reviewsCollectionFailed,
-      synthesisFailed: !!context.synthesisFailed,
+      warnings: uniq([...run.warnings, ...reviewWarnings(run, failedReviewers, reviewerIsAuthor, followUp)]),
+      reviewerIsAuthor, selectedReviewers: run.lenses.map((l) => l.name),
+      lensEffort: Object.fromEntries(run.lenses.map((l) => [l.name, l.effort])),
+      failedReviewers, lensSelection,
+      threadCollectionFailed: run.threadCollectionFailed, reviewsCollectionFailed: run.reviewsCollectionFailed,
+      groupingFailed: !!run.groupingFailed,
     },
   }
 }
@@ -397,36 +246,14 @@ export function followUpBoard(followUp: FollowUpContext, verdicts: Verdict[] | n
   }
 }
 
-// The board for a finished run (its lens outcome already recorded by withOutcome)
-// from the synthesis result. A run with findings and no synthesis lists them unmerged.
-export function buildBoard(run: RunState, out: { synthesized: Synthesized | null; findings: Finding[]; positives: string[] }): Board {
-  const login = run.reviewerLogin || ''
-  return finalizeBoard(out.synthesized, out.findings, out.positives, {
-    threads: run.threads,
-    threadCollectionFailed: run.threadCollectionFailed,
-    reviewsCollectionFailed: run.reviewsCollectionFailed,
-    synthesisFailed: out.findings.length > 0 && !out.synthesized,
-    followUp: run.followUp ? followUpBoard(run.followUp, run.verdicts, !!run.verifierFailed) : null,
-    followUpDelta: followUpDeltaOf(run.followUp),
-    summary: run.summary,
-    selectedReviewers: run.lenses.map((l) => l.name),
-    lensEffort: Object.fromEntries(run.lenses.map((l) => [l.name, l.effort])),
-    failedReviewers: run.failedLenses || [],
-    // Rationales only where the selector gave one (the all-lenses fallback gives none).
-    lensSelection: { source: run.lensSource, rationales: Object.fromEntries(run.lenses.filter((l) => l.rationale).map((l) => [l.name, l.rationale])) },
-    // On the reviewer's own PR their threads and comments are author notes.
-    reviewerIsAuthor: login !== '' && login.toLowerCase() === String(run.pr.author || '').toLowerCase(),
-    warnings: run.warnings,
-    reviewCount: (run.reviews || []).length,
-  })
-}
-
-// Board edits from the pane. Each returns a new board (the given one when
-// nothing moves); ids never change.
+// Board edits from the pane. Each returns a new board (the given one when nothing
+// moves); ids never change.
 export function findItem(b: Board, id: string): { section: BoardSection; index: number } | null {
   for (const s of BOARD_SECTIONS) { const i = b[s].findIndex((x) => x.id === id); if (i >= 0) return { section: s, index: i } }
   return null
 }
+
+export const DISMISSED = 'Dismissed by you.'
 
 function move(b: Board, id: string, to: BoardSection, note?: string): Board {
   const at = findItem(b, id); if (!at || at.section === to) return b
@@ -435,12 +262,27 @@ function move(b: Board, id: string, to: BoardSection, note?: string): Board {
   if (!item) return b
   // A routing note explains why a finding is not recommended, so none goes into Recommended.
   const { routingNote: _note, ...rest } = item
-  next[to].push(to === 'recommendedToPost' ? rest : note ? { ...item, routingNote: note } : item)
+  next[to].push(to === 'recommendedToPost' ? rest : note ? { ...rest, routingNote: note } : item)
+  next[to].sort(compareItems)
   return next
 }
 
 export const promote = (b: Board, id: string): Board => move(b, id, 'recommendedToPost')
-export const demote = (b: Board, id: string): Board => move(b, id, 'discussionOnly')
+export const demote = (b: Board, id: string): Board => move(b, id, 'discussionOnly', 'Moved here by you.')
+export const dismiss = (b: Board, id: string): Board => move(b, id, 'discarded', DISMISSED)
+// A Not posting item comes back to Other findings, whatever put it there.
+export const restore = (b: Board, id: string): Board => move(b, id, 'discussionOnly', 'Restored by you.')
+
+// One item re-routed by the rubric (after an on-demand challenge): it goes where the
+// rubric puts it now, its new verdict and flags with it.
+export function replaceItem(b: Board, item: BoardItem, section: BoardSection): Board {
+  const at = findItem(b, item.id)
+  const next: Board = { ...b, recommendedToPost: [...b.recommendedToPost], discussionOnly: [...b.discussionOnly], alreadyCovered: [...b.alreadyCovered], discarded: [...b.discarded] }
+  if (at) next[at.section].splice(at.index, 1)
+  next[section].push(item)
+  next[section].sort(compareItems)
+  return next
+}
 
 // "Too picky": every recommended finding that is not critical and not changed
 // since the reviewer's last review moves to Other findings.

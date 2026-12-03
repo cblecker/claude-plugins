@@ -8,7 +8,7 @@ import { replyTarget, selectedItem } from './drafting'
 // diff, out-of-diff line drafts moved into the review body), what blocks posting, and
 // the GitHub writes that post exactly that plan. Pure but for the injected Io.
 
-type Hunks = [number, number][]
+export type Hunks = [number, number][]
 // Per path, the head-side hunks of the PR diff; null when they could not be read.
 export type HunksByPath = Record<string, Hunks | null>
 // finished: nothing more should be posted for this plan, because everything posted or
@@ -28,7 +28,7 @@ export function inDiff(hunks: Hunks, line: number): boolean {
 // user's diff.context or diff.interHunkContext say: GitHub's PR diff shows those lines,
 // so a comment on a context line stays inline. Null when the anchors are unknown: a range
 // that is not two SHAs, git failing or not running, or output the host cut short.
-async function pathHunks(io: Io, run: RunState, path: string): Promise<Hunks | null> {
+export async function pathHunks(io: Io, run: Pick<RunState, 'mergeBase' | 'pr' | 'checkoutPath'>, path: string): Promise<Hunks | null> {
   if (!SHA_RE.test(run.mergeBase) || !SHA_RE.test(run.pr.headSha)) return null
   try {
     const r = await io.run([
@@ -137,7 +137,7 @@ export function submittedEvent(run: RunState): ReviewEvent | null {
   return run.event === 'APPROVE' ? 'APPROVE' : null
 }
 
-// What stops this plan from posting, whatever the phase.
+// What stops this plan from posting, whatever the stage.
 function planBlockers(run: RunState): string[] {
   const plan = run.plan
   if (!plan) return ['No drafts are ready to post; draft the selected items first.']
@@ -162,9 +162,10 @@ function planBlockers(run: RunState): string[] {
 // the preview.
 export function postingBlockers(run: RunState | null): string[] {
   if (!run) return ['No review is open.']
-  if (run.phase === 'posting') return ['The review is being posted.']
-  if (run.phase === 'done') return ['Posting finished; see the result above.']
-  if (run.phase !== 'preview') return ['Posting starts from the preview.']
+  if (run.stage === 'posting') return ['The review is being posted.']
+  if (run.stage === 'done') return ['Posting finished; see the result above.']
+  if (run.stage !== 'preview') return ['Posting starts from the preview.']
+  if (run.readOnly) return [run.readOnly]
   return planBlockers(run)
 }
 
@@ -182,25 +183,25 @@ export function startPosting(run: RunState | null, shown: ShownPreview): { run: 
     return { run, blockers: ['The preview changed; check it and post again.'] }
   }
   const { error: _lastError, ...rest } = run
-  return { run: { ...rest, phase: 'posting' }, blockers }
+  return { run: { ...rest, stage: 'posting' }, blockers }
 }
 
 // After postReview, on the run startPosting claimed (`claimed`). Another run (another
 // launch nonce or task, PR or head) is returned unchanged. On the same run, what posted
-// is always recorded, whatever its phase or plan now (a plan replaced or dropped while
+// is always recorded, whatever its stage or plan now (a plan replaced or dropped while
 // posting must not lose it, or a later post would send it again): never duplicated, and
 // it leaves the selection, so a reword after a partial post drafts only what is still to
 // post (a merged draft can never tie a posted id to an unposted one and be dropped with
 // it). A run still posting goes to 'done' when finished, else back to the preview with
 // the error.
 export function finishPosting(run: RunState | null, claimed: RunState, out: PostResult): RunState | null {
-  if (!run || run.run !== claimed.run || run.taskId !== claimed.taskId) return run
+  if (!run || run.runId !== claimed.runId) return run
   if (run.handle !== claimed.handle || run.pr.headSha !== claimed.pr.headSha) return run
   const posted = [...run.posted, ...out.posted.filter((id, i) => !run.posted.includes(id) && out.posted.indexOf(id) === i)]
   const selected = run.selected.filter((id) => !out.posted.includes(id))
-  if (run.phase !== 'posting') return { ...run, posted, selected }
+  if (run.stage !== 'posting') return { ...run, posted, selected }
   const { error: _lastError, ...rest } = run
-  return { ...rest, posted, selected, phase: out.finished ? 'done' : 'preview', ...(out.error ? { error: out.error } : {}) }
+  return { ...rest, posted, selected, stage: out.finished ? 'done' : 'preview', ...(out.error ? { error: out.error } : {}) }
 }
 
 // A 4xx refusal in an error text: GitHub validated the request and turned it down. URLs

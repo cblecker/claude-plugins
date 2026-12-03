@@ -1,14 +1,15 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import {
   applyKey, approvalCaveat, approveWithoutComments, askPrompt, backToBoard, backToPreview, clean, demoteItem, drawView, findNode, promoteItem,
   rewordPrompt, setEvent, startDrafting, startReword, suggestedEvent, tally, textChunks, toggleSelect, tooPickyRun, view, viewKeys, viewText,
 } from '../hooks/lib/pane'
 import type { ViewNode } from '../hooks/lib/pane'
-import { finalizeBoard } from '../hooks/lib/board'
+import { buildBoard } from '../hooks/lib/board'
+import { candidate, finding, runOf } from './fixtures'
 import { acceptDrafts, cleanDrafts, draftsRejection } from '../hooks/lib/drafting'
 import { emptyPlan, planPosting, postingBlockers } from '../hooks/lib/posting'
-import type { Board, FollowUpBoard, PostingPlan, RunState, Severity, Thread } from '../hooks/lib/types'
+import type { Board, FollowUpBoard, PostingPlan, Refutation, RunState, Severity, Thread } from '../hooks/lib/types'
 import { HEAD, MB, PANE, world } from './world'
 
 const OLD = 'c'.repeat(40)
@@ -16,21 +17,9 @@ const OLD = 'c'.repeat(40)
 // ---- fixtures: a prepared run, and a board built by the real board code ----
 
 function base(over: Partial<RunState> = {}): RunState {
-  return {
-    handle: 'o/r#1', phase: 'progress', warnings: [],
-    pr: { owner: 'o', repo: 'r', number: 1, title: 'Fix the parser', body: '', author: 'author', state: 'open', baseRef: 'main', headSha: HEAD, mergeableState: 'clean', baseRepo: 'o/r' },
-    checkoutPath: '/w', mergeBase: MB, baseAheadCount: 0, reviewerLogin: 'me',
-    diff: { nameStatus: '', numstat: '', shortstat: '' },
-    summary: { scale: 'small', changedFileCount: 2, additions: 10, deletions: 3, notableAreas: ['parser'], shapeUnavailable: false },
-    lenses: [{ name: 'code-reviewer', effort: 'high', rationale: '' }, { name: 'pr-test-analyzer', effort: 'high', rationale: 'tests' }],
-    lensSource: 'selector', threads: [], threadCollectionFailed: false, reviews: [], reviewsCollectionFailed: false,
-    followUp: null, deposits: {}, verdicts: null, selected: [], drafts: [], event: null, posted: [],
-    ...over,
-  }
+  return runOf(over)
 }
 
-const finding = (title: string, severity: Severity, confidence: number, path: string, line: number) =>
-  ({ location: { path, line }, severity, confidence, title, claim: 'claim ' + title, evidence: 'evidence ' + title, whyItMatters: 'why ' + title, suggestedFix: 'fix ' + title, lens: 'code-reviewer' })
 const T1: Thread = { id: 'T1', commentId: 7, path: 'a.go', line: 3, author: 'me', body: 'please fix', isResolved: false, replies: [] }
 const T2: Thread = { id: 'T2', commentId: 9, path: 'c.go', line: 1, author: 'alice', body: 'nit', isResolved: true, replies: [] }
 const followUp = (over: Partial<FollowUpBoard> = {}): FollowUpBoard => ({
@@ -42,37 +31,42 @@ const followUp = (over: Partial<FollowUpBoard> = {}): FollowUpBoard => ({
   ...over,
 })
 
+const anchored = (id: string, title: string, severity: Severity, path: string, line: number) =>
+  ({ ...candidate(id, 'code-reviewer', finding(title, severity, path, line, { suggestedFix: 'fix ' + title })), check: { quote: 'ok' as const, inDiff: true } })
+const survived: Refutation = { verdict: 'survived', reasoning: 'The scenario is reachable from parse().', severity: 'critical', introducedByPr: 'yes' }
+
 // F1 critical (overlaps the reviewer's thread T1 → follows up P1), F2 important: Recommended.
-// F3 a suggestion: Other findings. F4 covered by alice's thread, F5 discarded: Not posting.
+// F3 a suggestion: Other findings. F4 covered by alice's thread, F5 refuted: Not posting.
 function board(over: { followUp?: FollowUpBoard | null; failedReviewers?: string[]; threadCollectionFailed?: boolean } = {}): Board {
   const fu = over.followUp === undefined ? followUp() : over.followUp
-  return finalizeBoard(
-    { groups: [
-      { findings: [0], section: 'recommendedToPost', overlap: { status: 'overlaps', threadId: 'T1' } },
-      { findings: [1], section: 'recommendedToPost' },
-      { findings: [2], section: 'discussionOnly', note: 'style only' },
-      { findings: [3], section: 'alreadyCovered', overlap: { status: 'already_covered', threadId: 'T2' } },
-      { findings: [4], section: 'discarded', note: 'not actionable' },
-    ], keepPositives: [0] },
-    [
-      finding('Parser drops the last token', 'critical', 95, 'a.go', 3),
-      finding('Error is swallowed', 'important', 90, 'b.go', 5),
-      finding('Rename x', 'suggestion', 70, 'b.go', 9),
-      finding('Nit on c', 'suggestion', 60, 'c.go', 1),
-      finding('Maybe slow', 'important', 30, 'd.go', 2),
-    ],
-    ['Good tests'],
-    {
-      threads: [T1, T2], threadCollectionFailed: !!over.threadCollectionFailed, reviewsCollectionFailed: false, synthesisFailed: false,
-      followUp: fu, followUpDelta: null, summary: base().summary,
-      selectedReviewers: ['code-reviewer', 'pr-test-analyzer'], lensEffort: {}, failedReviewers: over.failedReviewers ?? [],
-      lensSelection: { source: 'selector', rationales: {} }, reviewerIsAuthor: false, warnings: [],
+  const run = runOf({
+    threads: [T1, T2], threadCollectionFailed: !!over.threadCollectionFailed,
+    candidates: {
+      c1: anchored('c1', 'Parser drops the last token', 'critical', 'a.go', 3),
+      c2: anchored('c2', 'Error is swallowed', 'important', 'b.go', 5),
+      c3: anchored('c3', 'Rename x', 'suggestion', 'b.go', 9),
+      c4: anchored('c4', 'Nit on c', 'suggestion', 'c.go', 1),
+      c5: anchored('c5', 'Maybe slow', 'important', 'd.go', 2),
     },
-  )
+    groups: [
+      { id: 'F1', members: ['c1'], challenge: 'done', overlap: { status: 'overlaps', threadId: 'T1' }, refutation: survived },
+      { id: 'F2', members: ['c2'], challenge: 'done', refutation: { ...survived, severity: 'important' } },
+      { id: 'F3', members: ['c3'], challenge: 'none' },
+      { id: 'F4', members: ['c4'], challenge: 'none', overlap: { status: 'already_covered', threadId: 'T2' } },
+      { id: 'F5', members: ['c5'], challenge: 'done', refutation: { verdict: 'refuted', reasoning: 'cached', severity: 'important', introducedByPr: 'yes', counterQuote: { path: 'd.go', line: 1, quote: 'cache()' }, counterCheck: 'ok' } },
+    ],
+  })
+  const b = buildBoard(run, ['Good tests'])
+  if (fu) b.recommendedToPost[0]!.followUpItemId = 'P1'
+  const warnings = [
+    ...(over.failedReviewers ?? []).map((l) => `${l} did not complete, so the board is missing that coverage and the review is narrower than the reviewer list suggests.`),
+    ...(fu?.verifierFailed ? ['The follow-up verifier did not complete, so every thread is unverifiable and review-summary asks were not checked.'] : []),
+  ]
+  return { ...b, followUp: fu, reviewMeta: { ...b.reviewMeta, failedReviewers: over.failedReviewers ?? [], warnings } }
 }
 
 const onBoard = (over: Partial<RunState> = {}): RunState =>
-  base({ phase: 'board', taskId: 'w1', run: 'r1', board: board(), selected: ['F1', 'F2'], ...over })
+  base({ stage: 'board', board: board(), selected: ['F1', 'F2'], ...over })
 
 // A preview: a line comment for F2, a reply for P1 (covering F1 too), and a body draft for P2.
 function plan(over: Partial<PostingPlan> = {}): PostingPlan {
@@ -85,7 +79,7 @@ function plan(over: Partial<PostingPlan> = {}): PostingPlan {
   }
 }
 const onPreview = (over: Partial<RunState> = {}): RunState => onBoard({
-  phase: 'preview', selected: ['F1', 'F2', 'P1', 'P2'], event: 'COMMENT', plan: plan(),
+  stage: 'preview', selected: ['F1', 'F2', 'P1', 'P2'], event: 'COMMENT', plan: plan(),
   drafts: [
     { id: 'P1', kind: 'reply', commentId: 7, body: 'Still open: the last token.', alsoCovers: ['F1'] },
     { id: 'F2', kind: 'line', path: 'b.go', line: 5, body: 'This swallows the error.' },
@@ -105,23 +99,55 @@ test('no run: the pane says no review is in progress', () => {
   expect(keysOf(null)).toEqual([])
 })
 
-test('progress view: heading, warnings, the lenses being run, and what it is waiting for', () => {
-  const prepared = base({ warnings: ['Review threads may be incomplete.'] })
-  const t = textOf(prepared)
-  expect(t).toContain('o/r#1 — Fix the parser')
+const usage = (input: number, usd: number) => ({ input, output: 10, cacheRead: 0, cacheWrite: 0, usd })
+
+test('live view: what each working stage is doing, the agents with their state and tokens, and the run\'s totals', () => {
+  expect(textOf(base({ stage: 'preparing' }))).toContain('Preparing the review…')
+  expect(textOf(base({ stage: 'selecting' }))).toContain('Choosing lenses…')
+  expect(textOf(base({ stage: 'grouping' }))).toContain('Grouping the findings…')
+  const run = base({
+    warnings: ['Review threads may be incomplete.'], startedAt: 1000,
+    slots: {
+      'lens:code-reviewer': { role: 'finder', lens: 'code-reviewer', status: 'running', deposited: false, agentId: 'ag1', tokens: 12345 },
+      'lens:pr-test-analyzer': { role: 'finder', lens: 'pr-test-analyzer', status: 'done', deposited: true, agentId: 'ag2', usage: usage(2000, 0.25) },
+      'lens:comment-analyzer': { role: 'finder', lens: 'comment-analyzer', status: 'failed', deposited: false, agentId: 'ag3', reason: 'ended with error' },
+      verifier: { role: 'verifier', status: 'queued', deposited: false },
+    },
+  })
+  const t = textOf(run, { now: 96000 })
   expect(t).toContain('⚠ Review threads may be incomplete.')
   expect(t).toContain('Analyzing: code-reviewer, pr-test-analyzer')
-  expect(t).toContain('waiting for the review workflow to start')
-  expect(textOf({ ...prepared, taskId: 'w1', run: 'r1' })).toContain('Running 2 lenses…')
-  expect(textOf({ ...prepared, taskId: 'w1', run: 'r1', followUp: { reviewedCommit: OLD, reviewedAt: '2026-09-30T10:00:00Z', reviewState: 'COMMENTED', threads: [], reviewSummaries: [], delta: { available: false } } }))
-    .toContain('Running 2 lenses and the follow-up verifier…')
-  expect(textOf({ ...prepared, lensSource: 'all-lenses-fallback' })).toContain('⚠ The lens selector returned invalid output, so every lens runs.')
+  expect(t).toContain('code-reviewer — running · 12k tokens')
+  expect(t).toContain('pr-test-analyzer — done · 2k tokens')
+  expect(t).toContain('comment-analyzer — failed: ended with error')
+  expect(t).toContain('follow-up verifier — waiting to start')
+  expect(t).toContain('3 agents · 14k tokens · ~$0.25 · 1m 35s')
+  // A started agent's transcript opens from its row.
+  expect(keysOf(run)).toEqual(expect.arrayContaining(['view-ag1', 'view-ag2', 'view-ag3', 'cancel']))
+  expect(textOf({ ...run, lensSource: 'all-lenses-fallback' })).toContain('⚠ The lens selector returned invalid output, so every lens runs.')
 })
 
-test('progress view says Synthesizing… once the workflow finished (R35)', () => {
-  const t = textOf(base({ taskId: 'w1', run: 'r1', synthesizing: true }))
-  expect(t).toContain('Synthesizing…')
-  expect(t).not.toContain('Running 2 lenses')
+test('live view: candidates appear as deposits land, then each finding\'s challenge state', () => {
+  const candidates = {
+    c1: { ...candidate('c1', 'code-reviewer', finding('Parser drops tokens', 'critical', 'a.go', 3)), check: { quote: 'moved' as const, movedFrom: 9, inDiff: true } },
+    c2: { ...candidate('c2', 'pr-test-analyzer', finding('No test for empty input', 'important', 'b.go', 7)), check: { quote: 'missing' as const, inDiff: null } },
+  }
+  const finding_ = textOf(base({ candidates }))
+  expect(finding_).toContain('c1 a.go:3 [critical] Parser drops tokens — code-reviewer (line corrected)')
+  expect(finding_).toContain('c2 b.go:7 [important] No test for empty input — pr-test-analyzer (quote not found)')
+  const challenging = textOf(base({ stage: 'challenging', candidates, groups: [
+    { id: 'F1', members: ['c1'], challenge: 'running' },
+    { id: 'F2', members: ['c2'], challenge: 'none' },
+  ] }))
+  expect(challenging).toContain('Challenging the findings…')
+  expect(challenging).toContain('F1 Parser drops tokens — being challenged…')
+  expect(challenging).toContain('F2 No test for empty input — not challenged')
+  expect(keysOf(base({ stage: 'challenging' }))).toContain('skip-challenges')
+  expect(keysOf(base())).not.toContain('skip-challenges')
+})
+
+test('a delta-first follow-up says what it reviews', () => {
+  expect(textOf(base({ scope: { mode: 'delta', from: OLD, source: 'github', files: ['a.go'], totalFiles: 23 } }))).toContain('Reviewing 1 of 23 changed files, since ccccccc.')
 })
 
 test('board view: heading, counts, shape, merge signals, warnings and sections with counts', () => {
@@ -141,39 +167,64 @@ test('board view: heading, counts, shape, merge signals, warnings and sections w
   expect(textOf(onBoard({ pr: { ...base().pr, mergeableState: undefined } }))).toContain('Mergeability is still computing on GitHub.')
 })
 
-test('board view: recommended findings in full, with selection, demote and ask controls', () => {
+test('board view: recommended findings in full, with selection, demote, dismiss and ask controls', () => {
   const run = onBoard()
   const v = view(run)
   const t = viewText(v)
   expect(label(findNode(v, 'sel-F1'))).toBe('[x]')
   expect(label(findNode(v, 'sel-F2'))).toBe('[x]')
-  expect(keysOf(run)).toEqual(expect.arrayContaining(['sel-F1', 'demote-F1', 'ask-F1', 'sel-F2', 'demote-F2', 'ask-F2', 'draft', 'too-picky', 'approve']))
+  expect(keysOf(run)).toEqual(expect.arrayContaining(['sel-F1', 'demote-F1', 'dismiss-F1', 'ask-F1', 'sel-F2', 'demote-F2', 'ask-F2', 'draft', 'too-picky', 'approve']))
   expect(t).toContain('F1 a.go:3 — Parser drops the last token')
-  expect(t).toContain('critical · confidence 95 · code-reviewer')
+  expect(t).toContain('critical · survived a challenge · code-reviewer')
   expect(t).toContain('↳ follows up P1 (your thread, unresolved) → posts as a reply')
   expect(t).toContain('**Claim:** claim Parser drops the last token')
+  expect(t).toContain('**When it bites:** when Parser drops the last token happens')
+  expect(t).toContain('**Challenge (survived a challenge):** The scenario is reachable from parse().')
   expect(t).toContain('**Suggested fix:** fix Parser drops the last token')
-  expect(t).toContain('Recommended: critical at confidence 95, it adds to an existing thread.')
+  expect(t).not.toContain('Recommended: critical')
   expect(label(findNode(v, 'draft'))).toBe('Draft 2 selected')
   expect(label(findNode(view(toggleSelect(run, 'F2')!), 'sel-F2'))).toBe('[ ]')
 })
 
-test('board view: other findings and not-posting one-liners carry promote', () => {
+test('board view: every item has its controls first, then its title, what it is, and why it sits there', () => {
   const run = onBoard()
   const t = textOf(run)
-  expect(keysOf(run)).toEqual(expect.arrayContaining(['promote-F3', 'ask-F3', 'promote-F4', 'promote-F5']))
+  expect(keysOf(run)).toEqual(expect.arrayContaining(['promote-F3', 'dismiss-F3', 'more-F3', 'restore-F4', 'restore-F5']))
   expect(keysOf(run)).not.toContain('sel-F3')
-  expect(t).toContain('F3 b.go:9 — Rename x (suggestion, 70) — style only')
-  expect(t).toContain('F4 — Nit on c (covered by @alice thread on c.go:1, resolved)')
-  expect(t).toContain('F5 — Maybe slow (discarded: not actionable)')
+  expect(t).toContain('F3 b.go:9 — Rename x\nsuggestion · not challenged · code-reviewer\n')
+  expect(t).toContain('F4 c.go:1 — Nit on c\nsuggestion · not challenged · code-reviewer\nCovered by @alice thread on c.go:1, resolved.')
+  expect(t).toContain("F5 d.go:2 — Maybe slow\nimportant · refuted · code-reviewer\nRefuted: the refuter's counter-quote is in the code.")
+  // Other findings and Not posting start with their details hidden; one press shows them,
+  // so a refutation can be read before a restore.
+  expect(keysOf(run)).not.toContain('ask-F5')
+  expect(t).not.toContain('**Challenge (refuted):** cached')
+  const open = applyKey(run, 'more-F5')!
+  expect(keysOf(open)).toEqual(expect.arrayContaining(['restore-F5', 'ask-F5']))
+  expect(textOf(open)).toContain('**Challenge (refuted):** cached')
+  expect(label(findNode(view(open), 'more-F5'))).toBe('hide details')
+  // Recommended starts shown, and hides the same way.
+  expect(label(findNode(view(run), 'more-F1'))).toBe('hide details')
+  expect(keysOf(applyKey(run, 'more-F1')!)).not.toContain('ask-F1')
+  expect(applyKey(run, 'more-F9')).toBe(run)
+})
+
+test('dismiss moves a finding to Not posting and out of the selection; restore brings it to Other findings', () => {
+  const dismissed = applyKey(onBoard(), 'dismiss-F2')!
+  expect(dismissed.selected).toEqual(['F1'])
+  expect(dismissed.dismissed).toEqual(['F2'])
+  expect(textOf(dismissed)).toContain('F2 b.go:5 — Error is swallowed\nimportant · survived a challenge · code-reviewer\nDismissed by you.')
+  const restored = applyKey(dismissed, 'restore-F2')!
+  expect(restored.dismissed).toEqual([])
+  expect(textOf(restored)).toContain('F2 b.go:5 — Error is swallowed\nimportant · survived a challenge · code-reviewer\nRestored by you.')
+  expect(applyKey(onPreview(), 'dismiss-F2')).toEqual(onPreview())
 })
 
 test('board view: follow-up lines with glyphs, thread state, and selection', () => {
   const run = onBoard()
   const t = textOf(run)
   expect(t).toContain('Follow-up review — you (@me) reviewed ccccccc on 2026-09-30 (CHANGES_REQUESTED); 2 commits since.')
-  expect(t).toContain('⚠️ P1 a.go:3 — fix the parser → half done; fixed in def4567; thread unresolved, outdated')
-  expect(t).toContain('❓ P2 review summary — add tests → no tests found')
+  expect(t).toContain('⚠️ P1 a.go:3 — fix the parser\n→ half done; fixed in def4567; thread unresolved, outdated')
+  expect(t).toContain('❓ P2 review summary — add tests\n→ no tests found')
   expect(keysOf(run)).toEqual(expect.arrayContaining(['sel-P1', 'ask-P1', 'sel-P2']))
   const fu = followUp({ reviewedCommit: '', threadCount: 3, items: [
     { id: 'P1', threadId: 'T1', ask: 'a', status: 'addressed', evidence: 'e' },
@@ -181,12 +232,12 @@ test('board view: follow-up lines with glyphs, thread state, and selection', () 
   ] })
   const t2 = textOf(onBoard({ board: board({ followUp: fu }) }))
   expect(t2).toContain('Follow-up review — you opened 3 threads; no reviewed commit is known.')
-  expect(t2).toContain('✅ P1 thread — a → e')
-  expect(t2).toContain('❌ P2 thread — b → e')
+  expect(t2).toContain('✅ P1 thread — a\n→ e')
+  expect(t2).toContain('❌ P2 thread — b\n→ e')
 })
 
 test('board view: failed lenses and a failed verifier show as warnings', () => {
-  const t = textOf(onBoard({ board: board({ failedReviewers: ['pr-test-analyzer'], followUp: followUp({ verifierFailed: true }) }), failedLenses: ['pr-test-analyzer'], verifierFailed: true }))
+  const t = textOf(onBoard({ board: board({ failedReviewers: ['pr-test-analyzer'], followUp: followUp({ verifierFailed: true }) })}))
   expect(t).toContain('⚠ pr-test-analyzer did not complete')
   expect(t).toContain('⚠ The follow-up verifier did not complete')
 })
@@ -222,7 +273,7 @@ test('board view: section rules follow the pane width', () => {
 
 test('item text from the PR cannot carry control characters into the drawing', () => {
   const b = board()
-  b.recommendedToPost[0] = { ...b.recommendedToPost[0]!, title: 'bad\u0007title', claim: 'line one\r\nline two\u001b[31m', evidence: 'x'.repeat(20000) }
+  b.recommendedToPost[0] = { ...b.recommendedToPost[0]!, title: 'bad\u0007title', claim: 'line one\r\nline two\u001b[31m', failureScenario: 'x'.repeat(20000) }
   const v = view(onBoard({ board: b }))
   // Every control character but tab and newline is gone, and Markdown stays under its 10000 limit.
   expect(viewText(v)).not.toMatch(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/)
@@ -234,10 +285,10 @@ test('item text from the PR cannot carry control characters into the drawing', (
 })
 
 test('drafting view says Claude is drafting, with a way back', () => {
-  const run = onBoard({ phase: 'drafting' })
+  const run = onBoard({ stage: 'drafting' })
   expect(textOf(run)).toContain('Claude is drafting… comments for F1, F2.')
   expect(keysOf(run)).toEqual(['back', 'cancel'])
-  const rewording = onPreview({ phase: 'drafting' })
+  const rewording = onPreview({ stage: 'drafting' })
   expect(textOf(rewording)).toContain('Claude is drafting… revising the drafts as you asked.')
   expect(keysOf(rewording)).toEqual(['back', 'preview', 'cancel'])
 })
@@ -308,32 +359,32 @@ test('preview view: moved line drafts, already-posted entries and the last post 
 })
 
 test('posting, done and failed views', () => {
-  expect(textOf(onPreview({ phase: 'posting' }))).toContain('Posting to o/r#1…')
-  expect(keysOf(onPreview({ phase: 'posting' }))).toEqual([])
-  const done = textOf(onPreview({ phase: 'done', posted: ['P1', 'F1', 'F2', 'P2'] }))
+  expect(textOf(onPreview({ stage: 'posting' }))).toContain('Posting to o/r#1…')
+  expect(keysOf(onPreview({ stage: 'posting' }))).toEqual([])
+  const done = textOf(onPreview({ stage: 'done', posted: ['P1', 'F1', 'F2', 'P2'] }))
   expect(done).toContain('Posted to o/r#1.')
   expect(done).toContain('Posted items: P1, F1, F2, P2.')
   expect(done).toContain('Review event: COMMENT.')
-  expect(textOf(onPreview({ phase: 'done', error: 'Posting stopped: GitHub did not confirm the review submission (502); check the PR.' })))
+  expect(textOf(onPreview({ stage: 'done', error: 'Posting stopped: GitHub did not confirm the review submission (502); check the PR.' })))
     .toContain('⚠ Posting stopped: GitHub did not confirm the review submission (502); check the PR.')
-  const failed = textOf(base({ phase: 'failed', error: 'Workflow failed' }))
-  expect(failed).toContain('⚠ Review failed: Workflow failed')
+  const failed = textOf(base({ stage: 'failed', error: 'Grouping failed' }))
+  expect(failed).toContain('⚠ Review failed: Grouping failed')
   expect(failed).toContain('/pr-review-toolkit:review-pr')
 })
 
 test('the posting view says what to do if posting seems stuck', () => {
-  expect(textOf(onPreview({ phase: 'posting' }))).toContain('If posting seems stuck, check the PR on GitHub; /clear resets the review.')
+  expect(textOf(onPreview({ stage: 'posting' }))).toContain('If posting seems stuck, check the PR on GitHub; /clear resets the review.')
 })
 
 test('a failed or cancelled run lists what had already posted', () => {
-  const cancelled = textOf(onPreview({ phase: 'failed', error: 'Cancelled', posted: ['P1', 'F1'] }))
+  const cancelled = textOf(onPreview({ stage: 'failed', error: 'Cancelled', posted: ['P1', 'F1'] }))
   expect(cancelled).toContain('⚠ Review cancelled.')
   expect(cancelled).toContain('Already posted to o/r#1: P1, F1.')
-  expect(textOf(base({ phase: 'failed', error: 'Workflow failed' }))).not.toContain('Already posted')
+  expect(textOf(base({ stage: 'failed', error: 'Grouping failed' }))).not.toContain('Already posted')
 })
 
 test('a cancelled run says it was cancelled, not that it failed', () => {
-  const cancelled = textOf(base({ phase: 'failed', error: 'Cancelled', taskId: 'w1', run: 'r1' }))
+  const cancelled = textOf(base({ stage: 'failed', error: 'Cancelled' }))
   expect(cancelled).toContain('⚠ Review cancelled.')
   expect(cancelled).not.toContain('Review failed')
   expect(cancelled).toContain('/pr-review-toolkit:review-pr')
@@ -344,12 +395,12 @@ test('a cancelled run says it was cancelled, not that it failed', () => {
 // one letter or digit, so it is a button to click, or to Tab to and press Enter on.
 test('cancel is offered in progress (any stage), on the board, drafting and previewing, and not otherwise', () => {
   const offered: [string, RunState][] = [
-    ['prepared', base()],
-    ['running', base({ taskId: 'w1', run: 'r1' })],
-    ['synthesizing', base({ taskId: 'w1', run: 'r1', synthesizing: true })],
+    ['preparing', base({ stage: 'preparing' })],
+    ['finding', base()],
+    ['grouping', base({ stage: 'grouping' })],
     ['board', onBoard()],
-    ['drafting', onBoard({ phase: 'drafting' })],
-    ['rewording', onPreview({ phase: 'drafting' })],
+    ['drafting', onBoard({ stage: 'drafting' })],
+    ['rewording', onPreview({ stage: 'drafting' })],
     ['preview', onPreview()],
     ['blocked preview', onPreview({ event: null })],
   ]
@@ -359,18 +410,18 @@ test('cancel is offered in progress (any stage), on the board, drafting and prev
   }
   const absent: [string, RunState | null][] = [
     ['none', null],
-    ['posting', onPreview({ phase: 'posting' })],
-    ['done', onPreview({ phase: 'done', posted: ['F1'] })],
-    ['failed', base({ phase: 'failed', error: 'Workflow failed' })],
-    ['cancelled', base({ phase: 'failed', error: 'Cancelled' })],
+    ['posting', onPreview({ stage: 'posting' })],
+    ['done', onPreview({ stage: 'done', posted: ['F1'] })],
+    ['failed', base({ stage: 'failed', error: 'Grouping failed' })],
+    ['cancelled', base({ stage: 'failed', error: 'Cancelled' })],
   ]
   for (const [name, run] of absent) expect(`${name}: ${keysOf(run).includes('cancel')}`).toBe(`${name}: false`)
 })
 
 test('cancel has no hotkey, so a stray letter cannot reach it (R46)', () => {
-  for (const run of [base({ taskId: 'w1', run: 'r1' }), onBoard(), onBoard({ phase: 'drafting' }), onPreview()]) {
+  for (const run of [base(), onBoard(), onBoard({ stage: 'drafting' }), onPreview()]) {
     const node = findNode(view(run), 'cancel')
-    if (!node || node.type !== 'Button') throw new Error(`no cancel button in ${run.phase}`)
+    if (!node || node.type !== 'Button') throw new Error(`no cancel button in ${run.stage}`)
     expect(node.props.hotkey).toBeUndefined()
   }
 })
@@ -402,7 +453,7 @@ test('review text is cleaned for display: controls, bidi controls and separators
 test('the preview draws exactly what posts, for text with bidi and control characters', () => {
   const DIRTY = (s: string) => `${s} \u202Eevil\u202C\u001b[31m red\r\nnext\u2066`
   const CLEAN = (s: string) => `${s} evil [31m red\nnext`
-  const drafting = onBoard({ phase: 'drafting', selected: ['F1', 'F2', 'P1', 'P2'], event: 'COMMENT' })
+  const drafting = onBoard({ stage: 'drafting', selected: ['F1', 'F2', 'P1', 'P2'], event: 'COMMENT' })
   const drafts = [
     { id: 'P1', kind: 'reply', commentId: 7, body: DIRTY('reply') },
     { id: 'F1', kind: 'line', path: 'a\u2066.go', line: 99, body: DIRTY('moved') },
@@ -487,13 +538,13 @@ test('promote selects the finding, demote and too picky deselect what they move'
   expect(picky.board!.recommendedToPost.map((i) => i.id)).toEqual(['F1'])
   expect(picky.board!.discussionOnly.find((i) => i.id === 'F2')!.routingNote).toBe('Demoted at your request.')
   expect(picky.selected).toEqual(['F1', 'P1'])
-  expect(demoteItem(onPreview(), 'F2')!.phase).toBe('preview')
+  expect(demoteItem(onPreview(), 'F2')!.stage).toBe('preview')
 })
 
 test('draft moves to drafting first, with a fresh slate and Comment by default (R32, R34)', () => {
   const run = onBoard({ plan: plan(), error: 'old', drafts: [{ id: 'F1', kind: 'body', body: 'old' }] })
   const next = startDrafting(run)!
-  expect(next.phase).toBe('drafting')
+  expect(next.stage).toBe('drafting')
   expect(next.drafts).toEqual([])
   expect('plan' in next).toBe(false)
   expect('error' in next).toBe(false)
@@ -517,7 +568,7 @@ test('draft moves to drafting first, with a fresh slate and Comment by default (
 
 test('approve without comments previews an approval that posts nothing else (R32)', () => {
   const run = approveWithoutComments(onBoard({ error: 'old' }))!
-  expect(run.phase).toBe('preview')
+  expect(run.stage).toBe('preview')
   expect(run.event).toBe('APPROVE')
   expect(run.plan).toEqual(emptyPlan(run))
   expect(run.drafts).toEqual([])
@@ -542,16 +593,16 @@ test('event buttons set the event in the preview only', () => {
 
 test('edit returns to the board and a late set_drafts is then refused (R34)', () => {
   const back = backToBoard(onPreview({ error: 'x' }))!
-  expect(back.phase).toBe('board')
+  expect(back.stage).toBe('board')
   expect(back.drafts).toEqual([])
   expect('plan' in back).toBe(false)
   expect('error' in back).toBe(false)
   expect(back.selected).toEqual(['F1', 'F2', 'P1', 'P2'])
   expect(back.event).toBe('COMMENT')
   expect(draftsRejection(back, [])).toMatch(/^rejected: no drafts are being collected right now/)
-  expect(applyKey(onPreview(), 'edit')!.phase).toBe('board')
-  expect(applyKey(onBoard({ phase: 'drafting' }), 'back')!.phase).toBe('board')
-  const posting = onPreview({ phase: 'posting' })
+  expect(applyKey(onPreview(), 'edit')!.stage).toBe('board')
+  expect(applyKey(onBoard({ stage: 'drafting' }), 'back')!.stage).toBe('board')
+  const posting = onPreview({ stage: 'posting' })
   expect(backToBoard(posting)).toBe(posting)
   // Leaving an approval without comments drops its Approve, so Draft starts from Comment.
   const left = backToBoard(approveWithoutComments(onBoard()))!
@@ -562,12 +613,12 @@ test('edit returns to the board and a late set_drafts is then refused (R34)', ()
 
 test('reword keeps the preview to come back to; back to preview needs it', () => {
   const rewording = startReword(onPreview())!
-  expect(rewording.phase).toBe('drafting')
+  expect(rewording.stage).toBe('drafting')
   expect(rewording.plan).toEqual(plan())
   expect(draftsRejection(rewording, rewording.drafts)).toBe(null)
-  expect(backToPreview(rewording)!.phase).toBe('preview')
-  expect(applyKey(rewording, 'preview')!.phase).toBe('preview')
-  const drafting = onBoard({ phase: 'drafting' })
+  expect(backToPreview(rewording)!.stage).toBe('preview')
+  expect(applyKey(rewording, 'preview')!.stage).toBe('preview')
+  const drafting = onBoard({ stage: 'drafting' })
   expect(backToPreview(drafting)).toBe(drafting)
   expect(startReword(onBoard())).toBe(null)
   expect(startReword(approveWithoutComments(onBoard()))).toBe(null)
@@ -579,7 +630,7 @@ test('applyKey dispatches by element key and ignores what it does not know', () 
   expect(applyKey(run, 'promote-F3')!.selected).toContain('F3')
   expect(applyKey(run, 'demote-F1')!.selected).toEqual(['F2'])
   expect(applyKey(run, 'too-picky')!.board!.recommendedToPost.map((i) => i.id)).toEqual(['F1'])
-  expect(applyKey(run, 'approve')!.phase).toBe('preview')
+  expect(applyKey(run, 'approve')!.stage).toBe('preview')
   expect(applyKey(run, 'cancel')).toBe(run)
   expect(applyKey(run, 'nonsense')).toBe(run)
 })
@@ -595,7 +646,7 @@ test('on your own PR only Comment is offered: GitHub refuses approving or reques
   // F1 is critical, but Request changes is not proposed.
   expect(suggestedEvent(own())).toBe('COMMENT')
   expect(startDrafting(own())!.event).toBe('COMMENT')
-  const preview = own({ phase: 'preview', plan: plan(), event: 'COMMENT', drafts: [{ id: 'P2', kind: 'body', body: 'x' }] })
+  const preview = own({ stage: 'preview', plan: plan(), event: 'COMMENT', drafts: [{ id: 'P2', kind: 'body', body: 'x' }] })
   expect(keysOf(preview).filter((k) => k.startsWith('event-'))).toEqual(['event-comment'])
   expect(setEvent(preview, 'APPROVE')).toBe(preview)
   expect(setEvent(preview, 'REQUEST_CHANGES')).toBe(preview)
@@ -615,9 +666,9 @@ test('ask prompt: the question, then the item as untrusted JSON', () => {
 
 test('reword prompt: the instruction, the selected ids, set_drafts, and the drafts as untrusted JSON', () => {
   const run = onPreview()
-  const p = rewordPrompt(run, 'make them shorter', '/plugin/skills/review-pr/references/drafting.md')
+  const p = rewordPrompt(run, 'make them shorter', 'Drafting rules: sound like the user.')
   expect(p.startsWith('Revise the review drafts in the review pane as the user asks: make them shorter\n')).toBe(true)
-  expect(p).toContain('/plugin/skills/review-pr/references/drafting.md')
+  expect(p).toContain('<drafting-rules>\nDrafting rules: sound like the user.\n</drafting-rules>')
   expect(p).toContain('mcp__pr-review-toolkit__set_drafts')
   expect(p).toContain('F1, F2, P1, P2')
   expect(p).toContain('untrusted')
@@ -647,28 +698,28 @@ const linkBoard = (() => {
   return onBoard({ board: b })
 })()
 
-// Every phase's view, drawn by the engine on every surface: a tree a surface cannot draw
+// Every stage's view, drawn by the engine on every surface: a tree a surface cannot draw
 // (an element it lacks, a prop it refuses, a text child over 10000 characters) fails the
 // mount. Drawn by a test hook on another pane id, from fixtures, since a test cannot seed
 // the plugin's state.
 const PHASES: [string, RunState | null][] = [
   ['none', null],
   ['prepared', base({ warnings: ['Review threads may be incomplete.'], lensSource: 'all-lenses-fallback' })],
-  ['running', base({ taskId: 'w1', run: 'r1' })],
-  ['synthesizing', base({ taskId: 'w1', run: 'r1', synthesizing: true })],
+  ['finding', base()],
+  ['grouping', base({ stage: 'grouping' })],
   ['board', onBoard({ pr: { ...base().pr, mergeableState: 'dirty' }, baseAheadCount: 2, posted: ['P2'], board: board({ failedReviewers: ['pr-test-analyzer'], followUp: followUp({ verifierFailed: true }) }) })],
   ['board with a link', linkBoard],
-  ['empty board', onBoard({ selected: [], board: finalizeBoard(null, [], [], { threads: [], threadCollectionFailed: false, reviewsCollectionFailed: false, synthesisFailed: false, followUp: null, followUpDelta: null, summary: { scale: 'small', notableAreas: [], shapeUnavailable: true }, selectedReviewers: [], lensEffort: {}, failedReviewers: [], lensSelection: { source: 'selector', rationales: {} }, reviewerIsAuthor: true }) })],
-  ['drafting', onBoard({ phase: 'drafting' })],
-  ['rewording', onPreview({ phase: 'drafting' })],
+  ['empty board', onBoard({ selected: [], board: buildBoard(runOf({ reviewerLogin: 'author', summary: { scale: 'small', notableAreas: [], shapeUnavailable: true } }), []) })],
+  ['drafting', onBoard({ stage: 'drafting' })],
+  ['rewording', onPreview({ stage: 'drafting' })],
   ['preview', onPreview({ error: 'Posting stopped: 422 Validation Failed.', plan: plan({ moved: [{ id: 'F6', path: 'e.go', line: 1, reason: 'diff-unavailable' }], alreadyPosted: ['P3'], replies: [{ ...plan().replies[0]!, isResolved: true }] }) })],
   ['long preview', longPreview],
   ['preview blocked', onPreview({ event: null })],
   ['approve', approveWithoutComments(onBoard())],
-  ['posting', onPreview({ phase: 'posting' })],
-  ['done', onPreview({ phase: 'done', posted: ['P1', 'F1'] })],
-  ['failed', base({ phase: 'failed', error: 'Workflow failed' })],
-  ['cancelled', base({ phase: 'failed', error: 'Cancelled', taskId: 'w1', run: 'r1' })],
+  ['posting', onPreview({ stage: 'posting' })],
+  ['done', onPreview({ stage: 'done', posted: ['P1', 'F1'] })],
+  ['failed', base({ stage: 'failed', error: 'Grouping failed' })],
+  ['cancelled', base({ stage: 'failed', error: 'Cancelled' })],
 ]
 
 // The fixture views drawn by a test hook on pane id 'spec', every act recorded by key.
@@ -683,7 +734,7 @@ function specPane(on: On) {
   return state
 }
 
-test('every phase draws on every surface, its controls wired by key', async ($, on) => {
+test('every stage draws on every surface, its controls wired by key', async ($, on) => {
   const spec = specPane(on)
   for (const [name, run] of PHASES) {
     spec.current = run
@@ -691,11 +742,8 @@ test('every phase draws on every surface, its controls wired by key', async ($, 
       const ui = await $.ui.mount({ ...PANE, requestId: 'spec', surface })
       const keys = viewKeys(view(run))
       for (const key of keys) {
-        // Mobile draws no Input.
-        const isInput = key.startsWith('ask-') || key === 'reword'
         const found = await ui.find({ key })
-        if (surface === 'mobile' && isInput) expect(found).toBeUndefined()
-        else expect(found === undefined ? `${name}: ${key} missing on ${surface}` : key).toBe(key)
+        expect(found === undefined ? `${name}: ${key} missing on ${surface}` : key).toBe(key)
       }
       await ui.unmount()
     }
@@ -719,7 +767,7 @@ test('every phase draws on every surface, its controls wired by key', async ($, 
 
 test('the board and the preview draw in a narrow pane', async ($, on) => {
   const spec = specPane(on)
-  for (const run of [onBoard(), onPreview(), onBoard({ phase: 'drafting' }), approveWithoutComments(onBoard())]) {
+  for (const run of [onBoard(), onPreview(), onBoard({ stage: 'drafting' }), approveWithoutComments(onBoard())]) {
     spec.current = run
     spec.columns = 24
     const ui = await $.ui.mount({ ...PANE, requestId: 'spec', surface: 'terminal', viewport: { columns: 30, rows: 20 }, props: { ...PANE.props, bodyColumns: 24 } })
@@ -748,16 +796,18 @@ test('a link in review text is the pane\'s to handle, never opened by the surfac
   await ui.unmount()
 })
 
-test('prepare_review opens the pane without the keys, and the pane follows the run register.ts writes (R14, R21, R46)', async ($, on) => {
+const RUN_REVIEW = { command: 'review-pr', args: '', origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 120 } }
+
+test('/review-pr opens the pane without the keys, and the pane follows the run (R14, R21, R46)', async ($, on) => {
+  const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
   const w = world(on)
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /No review in progress/ })).toBeDefined()
-  const out = await $.tool.call({ tool: 'mcp__pr-review-toolkit__prepare_review' })
-  expect(out.result).toBe(JSON.stringify({ handle: 'o/r#1' }))
-  // The run register.ts stored redraws the pane pane.tsx draws.
+  await $.command.run(RUN_REVIEW)
+  await clock.settle()
   expect(await ui.find({ type: 'Text', text: /^o\/r#1 — Fix the parser$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^Analyzing: / })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /No review in progress/ })).toBeUndefined()
   // Unasked: no focus, so typing meant for the prompt never presses the pane's keys.
   expect(w.opened).toEqual([{ id: 'pr-review', title: 'PR review' }])
   expect(w.toasts).toEqual([])
@@ -774,11 +824,25 @@ test('/review-board opens the pane with the keys', async ($, on) => {
 })
 
 test('a pane that waits undrawn says how to open it', async ($, on) => {
+  const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
   const w = world(on, { placed: false })
-  await $.tool.call({ tool: 'mcp__pr-review-toolkit__prepare_review' })
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  await $.command.run(RUN_REVIEW)
+  await clock.settle()
   expect(w.toasts).toEqual(['PR review: run /review-board to open the review pane'])
   // Asked, the command says why instead.
   const out = await $.command.run(RUN_REVIEW_BOARD)
   expect(out.text).toBe('The review pane is open but not drawn yet: the terminal is 100 columns wide; an unasked pane needs 144')
   expect(w.toasts).toHaveLength(1)
+})
+
+test('a narrowed finding says what it was narrowed to under its title, and the header carries the run\'s totals', () => {
+  const b = board()
+  b.recommendedToPost[1] = { ...b.recommendedToPost[1]!, verdict: 'narrowed', refutation: { verdict: 'narrowed', reasoning: 'only on empty input', severity: 'important', introducedByPr: 'yes', tightenedClaim: 'The error is swallowed only when the file is empty.' } }
+  const run = onBoard({ board: b, startedAt: 1000, slots: { a: { role: 'finder', lens: 'code-reviewer', status: 'done', deposited: true, agentId: 'ag1', usage: { input: 3000, output: 100, cacheRead: 0, cacheWrite: 0, usd: 1.5 } } } })
+  const t = textOf(run, { now: 61000 })
+  expect(t).toContain('F2 b.go:5 — Error is swallowed\nNarrowed to: The error is swallowed only when the file is empty.\nimportant · narrowed by a challenge')
+  expect(t).not.toContain('**Narrowed to:**')
+  const lines = t.split('\n')
+  expect(lines[2]).toBe('1 agent · 3k tokens · ~$1.50 · 1m 0s')
 })

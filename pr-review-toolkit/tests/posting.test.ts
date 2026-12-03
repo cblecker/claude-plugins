@@ -23,7 +23,7 @@ const board: any = {
 }
 
 const baseRun = {
-  handle: 'o/r#1', phase: 'preview', warnings: [],
+  runId: 'r1', handle: 'o/r#1', stage: 'preview', warnings: [],
   pr: { owner: 'o', repo: 'r', number: 1, title: 't', body: 'b', author: 'a', state: 'open', baseRef: 'main', headSha: HEAD },
   checkoutPath: '/w', mergeBase: MB, baseAheadCount: 0, reviewerLogin: 'me',
   diff: { nameStatus: '', numstat: '', shortstat: '' },
@@ -467,9 +467,9 @@ test('postingBlockers names why the post button is off', () => {
   expect(postingBlockers({ ...planned([merged, lineIn, lineOut]), posted: ['F4', 'P1', 'F1', 'F2'] })).toEqual(['Everything in this preview has been posted.'])
   expect(postingBlockers(baseRun)).toEqual(['No drafts are ready to post; draft the selected items first.'])
   expect(postingBlockers(null)).toEqual(['No review is open.'])
-  expect(postingBlockers({ ...planned([lineIn]), phase: 'posting' })).toEqual(['The review is being posted.'])
-  expect(postingBlockers({ ...planned([lineIn]), phase: 'done' })).toEqual(['Posting finished; see the result above.'])
-  expect(postingBlockers({ ...planned([lineIn]), phase: 'board' })).toEqual(['Posting starts from the preview.'])
+  expect(postingBlockers({ ...planned([lineIn]), stage: 'posting' })).toEqual(['The review is being posted.'])
+  expect(postingBlockers({ ...planned([lineIn]), stage: 'done' })).toEqual(['Posting finished; see the result above.'])
+  expect(postingBlockers({ ...planned([lineIn]), stage: 'board' })).toEqual(['Posting starts from the preview.'])
   const stale = planned([lineIn])
   expect(postingBlockers({ ...stale, pr: { ...stale.pr, headSha: 'fff9999' } })).toEqual(['The drafts were checked against another head or range; draft them again.'])
   expect(postingBlockers({ ...planned([lineIn, lineOut]), posted: ['F2'] })[0]).toMatch(/already posted: F2/)
@@ -479,7 +479,7 @@ test('startPosting claims a postable preview once; finishPosting records what po
   const run = planned([merged, lineIn])
   const claim = startPosting({ ...run, error: 'old' }, shown(run))
   expect(claim.blockers).toEqual([])
-  expect(claim.run!.phase).toBe('posting')
+  expect(claim.run!.stage).toBe('posting')
   expect('error' in claim.run!).toBe(false)
   const claimed = claim.run!
   // A second press finds it posting and changes nothing.
@@ -490,15 +490,15 @@ test('startPosting claims a postable preview once; finishPosting records what po
   expect(startPosting(blocked, shown(blocked)).run).toBe(blocked)
 
   const ok: PostResult = { posted: ['F4', 'P1', 'F1'], log: [], finished: true }
-  expect(finishPosting(claimed, claimed, ok)).toMatchObject({ phase: 'done', posted: ['F4', 'P1', 'F1'] })
+  expect(finishPosting(claimed, claimed, ok)).toMatchObject({ stage: 'done', posted: ['F4', 'P1', 'F1'] })
   const failed: PostResult = { posted: ['F4', 'P1'], error: 'boom', log: [], finished: false }
   // Posted items leave the selection: a reword drafts only what is still to post.
-  expect(finishPosting(claimed, claimed, failed)).toMatchObject({ phase: 'preview', error: 'boom', posted: ['F4', 'P1'], selected: ['F1', 'F2'] })
+  expect(finishPosting(claimed, claimed, failed)).toMatchObject({ stage: 'preview', error: 'boom', posted: ['F4', 'P1'], selected: ['F1', 'F2'] })
   const unknown: PostResult = { posted: ['F1'], error: 'maybe', log: [], finished: true }
-  expect(finishPosting(claimed, claimed, unknown)).toMatchObject({ phase: 'done', error: 'maybe' })
-  // What posted is recorded whatever the phase, without duplicates.
-  const moved = { ...claimed, phase: 'board' as const, posted: ['F4'] }
-  expect(finishPosting(moved, claimed, failed)).toMatchObject({ phase: 'board', posted: ['F4', 'P1'] })
+  expect(finishPosting(claimed, claimed, unknown)).toMatchObject({ stage: 'done', error: 'maybe' })
+  // What posted is recorded whatever the stage, without duplicates.
+  const moved = { ...claimed, stage: 'board' as const, posted: ['F4'] }
+  expect(finishPosting(moved, claimed, failed)).toMatchObject({ stage: 'board', posted: ['F4', 'P1'] })
   expect(finishPosting(null, claimed, ok)).toBe(null)
 })
 
@@ -506,7 +506,7 @@ test('startPosting posts only the preview the user saw, compared by value', () =
   const run = planned([merged, lineIn])
   const changed = 'The preview changed; check it and post again.'
   // Same plan and event, other objects: claimed.
-  expect(startPosting(run, { plan: JSON.parse(JSON.stringify(run.plan)), event: 'COMMENT' }).run!.phase).toBe('posting')
+  expect(startPosting(run, { plan: JSON.parse(JSON.stringify(run.plan)), event: 'COMMENT' }).run!.stage).toBe('posting')
   // The plan changed (a reword landed) or the event did.
   const reworded = { plan: { ...structuredClone(run.plan!), body: 'other' }, event: 'COMMENT' as const }
   expect(startPosting(run, reworded)).toEqual({ run, blockers: [changed] })
@@ -519,27 +519,26 @@ test('startPosting posts only the preview the user saw, compared by value', () =
 })
 
 test('finishPosting changes only the run it was posting', () => {
-  const run = { ...planned([merged, lineIn]), run: 'r1', taskId: 't1' }
+  const run = planned([merged, lineIn])
   const claimed = startPosting(run, shown(run)).run!
   const out: PostResult = { posted: ['F4', 'P1'], error: 'boom', log: [], finished: false }
   for (const other of [
-    { ...claimed, run: 'r2' },
-    { ...claimed, taskId: 't2' },
+    { ...claimed, runId: 'r2' },
     { ...claimed, handle: 'o/r#2' },
     { ...claimed, pr: { ...claimed.pr, headSha: 'fff9999' } },
   ]) expect(finishPosting(other, claimed, out)).toBe(other)
   // The same run read back from state (equal by value) is updated.
-  expect(finishPosting(structuredClone(claimed), claimed, out)).toMatchObject({ phase: 'preview', posted: ['F4', 'P1'] })
+  expect(finishPosting(structuredClone(claimed), claimed, out)).toMatchObject({ stage: 'preview', posted: ['F4', 'P1'] })
 })
 
 test('on the same run, what posted is recorded even when its plan was replaced or dropped mid-post', () => {
-  const run = { ...planned([merged, lineIn]), run: 'r1', taskId: 't1' }
+  const run = planned([merged, lineIn])
   const claimed = startPosting(run, shown(run)).run!
   const out: PostResult = { posted: ['F4', 'P1'], error: 'boom', log: [], finished: false }
   // Back to the board (plan dropped), or a cancel, while the replies were posting.
   const { plan: _dropped, ...noPlan } = claimed
-  const back = finishPosting({ ...noPlan, phase: 'board' }, claimed, out)!
-  expect(back).toMatchObject({ phase: 'board', posted: ['F4', 'P1'], selected: ['F1', 'F2'] })
+  const back = finishPosting({ ...noPlan, stage: 'board' }, claimed, out)!
+  expect(back).toMatchObject({ stage: 'board', posted: ['F4', 'P1'], selected: ['F1', 'F2'] })
   expect('plan' in back).toBe(false)
   const replaced = finishPosting({ ...claimed, plan: { ...claimed.plan!, body: 'reworded' } }, claimed, out)!
   expect(replaced).toMatchObject({ posted: ['F4', 'P1'], selected: ['F1', 'F2'] })
@@ -556,7 +555,7 @@ test('an approval that did not post after its replies did can still be posted', 
   expect(g.call('pull_request_review_write:create')!.args).toMatchObject({ event: 'APPROVE' })
   expect(out).toEqual({ posted: [], log: expect.any(Array), finished: true })
   // Once it went through (or may have), the run is done and nothing is left to post.
-  expect(postingBlockers({ ...run, phase: 'done' })).toEqual(['Posting finished; see the result above.'])
+  expect(postingBlockers({ ...run, stage: 'done' })).toEqual(['Posting finished; see the result above.'])
   // With Comment chosen, replies alone submit no review: everything has posted.
   expect(postingBlockers({ ...run, event: 'COMMENT' })).toEqual(['Everything in this preview has been posted.'])
 })

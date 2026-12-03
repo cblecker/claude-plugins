@@ -172,3 +172,41 @@ export async function computeDelta(io: Io, root: string, reviewedCommit: string,
     return { available: false }
   }
 }
+
+// The PR's changed paths at the head, from `git diff --name-status` (a rename or copy
+// names its new path; a deleted file is gone at the head).
+export function prPaths(nameStatus: string): string[] {
+  const out: string[] = []
+  for (const line of nameStatus.split('\n')) {
+    const cols = line.split('\t')
+    const status = cols[0] ?? ''
+    if (!status || status.startsWith('D')) continue
+    const path = /^[RC]/.test(status) ? cols[2] : cols[1]
+    if (path) out.push(path)
+  }
+  return out
+}
+
+// What changed since the baseline, for a delta-first follow-up: the PR's paths whose
+// content differs between the baseline commit and the head. A tree-to-tree diff, so a
+// rebased branch still has a delta as long as the baseline commit can be read; when it
+// cannot, one fetch of it is tried. Null when it is still missing (the review is then a
+// full one). Both commits are remote data, so each must be a SHA.
+export async function deltaFiles(io: Io, root: string, baseline: string, head: string, paths: string[]): Promise<string[] | null> {
+  if (!SHA_RE.test(baseline) || !SHA_RE.test(head)) return null
+  const opts = { cwd: root, timeoutMs: GIT_TIMEOUT_MS }
+  try {
+    const has = async () => (await io.run(['git', 'cat-file', '-e', `${baseline}^{commit}`], opts)).exitCode === 0
+    if (!(await has())) {
+      await io.run(['git', 'fetch', 'origin', baseline], opts)
+      if (!(await has())) return null
+    }
+    if (!paths.length) return []
+    const r = await io.run(['git', '-c', 'core.quotePath=false', '--literal-pathspecs', 'diff', '--name-only', '--no-renames', baseline, head, '--', ...paths], opts)
+    if (r.exitCode !== 0 || r.truncated) return null
+    const changed = new Set(String(r.stdout).split('\n').filter(Boolean))
+    return paths.filter((p) => changed.has(p))
+  } catch {
+    return null
+  }
+}

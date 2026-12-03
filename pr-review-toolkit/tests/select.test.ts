@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { fallbackSelection, parseSelection, selectLenses } from '../hooks/lib/select'
 import type { CompleteRequest, CompleteResult, Io } from '../hooks/lib/io'
+import { SELECTION_SCHEMA } from '../hooks/lib/schemas'
 
 const diff = { nameStatus: 'M\ta.go', numstat: '1\t1\ta.go', shortstat: ' 1 file changed' }
 
@@ -46,9 +47,12 @@ test('fallbackSelection runs every roster lens with no shape', () => {
   expect(f.shape).toBeNull()
 })
 
-test('invalid model output falls back to every lens', async () => {
-  const io = ioWith(async () => ({ isAnswered: true, text: 'not json' }))
-  const out = await selectLenses(io, diff)
+test('invalid model output, twice, falls back to every lens and says why', async () => {
+  let calls = 0
+  const io = ioWith(async () => { calls++; return { isAnswered: true, text: 'not json' } })
+  const out = await selectLenses(io, diff, 'm1')
+  expect(calls).toBe(2)
+  expect(out.reason).toBe('unparseable reply')
   expect(out.source).toBe('all-lenses-fallback')
   expect(out.lenses.length).toBe(8)
   expect(out.shape).toBeNull()
@@ -56,14 +60,14 @@ test('invalid model output falls back to every lens', async () => {
 
 test('a model call that throws falls back to every lens', async () => {
   const io = ioWith(async () => { throw new Error('boom') })
-  const out = await selectLenses(io, diff)
+  const out = await selectLenses(io, diff, 'm1')
   expect(out.source).toBe('all-lenses-fallback')
   expect(out.lenses.length).toBe(8)
 })
 
 test('an unanswered model call falls back to every lens', async () => {
   const io = ioWith(async () => ({ isAnswered: false, text: '' }))
-  const out = await selectLenses(io, diff)
+  const out = await selectLenses(io, diff, 'm1')
   expect(out.source).toBe('all-lenses-fallback')
   expect(out.lenses.length).toBe(8)
 })
@@ -73,7 +77,7 @@ test('a valid answer selects lenses and reports the shape', async () => {
     isAnswered: true,
     text: '{"lenses":[{"name":"concurrency-reviewer","rationale":"adds a mutex"}],"shape":{"fileCount":1,"additions":3,"deletions":0,"notableAreas":["a.go"]}}',
   }))
-  const out = await selectLenses(io, diff)
+  const out = await selectLenses(io, diff, 'm1')
   expect(out.source).toBe('selector')
   expect(out.lenses.map((l) => l.name)).toEqual(['code-reviewer', 'concurrency-reviewer'])
   expect(out.shape).toEqual({ fileCount: 1, additions: 3, deletions: 0, notableAreas: ['a.go'] })
@@ -82,12 +86,38 @@ test('a valid answer selects lenses and reports the shape', async () => {
 test('the request names the model, bounds, and the diff file list', async () => {
   let seen: CompleteRequest | undefined
   const io = ioWith(async (req) => { seen = req; return { isAnswered: true, text: '{"lenses":[{"name":"code-reviewer","rationale":"r"}]}' } })
-  await selectLenses(io, diff)
-  expect(seen!.model).toBe('sonnet')
+  await selectLenses(io, diff, 'm1')
+  expect(seen!.model).toBe('m1')
+  expect(seen!.schema).toEqual(SELECTION_SCHEMA)
   expect(seen!.maxTokens).toBe(4000)
   expect(seen!.effort).toBe('medium')
   expect(seen!.timeoutMs).toBe(180000)
   expect(seen!.prompt).toContain('M\ta.go')
   expect(seen!.prompt).toContain('1 file changed')
   expect(seen!.prompt).toContain('security-reviewer')
+})
+
+// The structured call behind selection and grouping (structured.ts).
+
+test('a first reply that fails validation is retried once, and the second can win', async () => {
+  const replies = ['{"lenses":[{"name":"bogus"}]}', '{"lenses":[{"name":"pr-test-analyzer","rationale":"r"}]}']
+  const io = ioWith(async () => ({ isAnswered: true, text: replies.shift()! }))
+  const out = await selectLenses(io, diff, 'm1')
+  expect(out.source).toBe('selector')
+  expect(out.lenses.map((l) => l.name)).toEqual(['code-reviewer', 'pr-test-analyzer'])
+})
+
+test('a schema the API refuses (400) is dropped on the retry; other errors keep it', async () => {
+  const seen: (Record<string, unknown> | undefined)[] = []
+  const refuse = ioWith(async (req) => {
+    seen.push(req.schema)
+    return seen.length === 1 ? { isAnswered: false, text: '', reason: 'api-error', status: 400 } : { isAnswered: true, text: '{"lenses":[{"name":"code-reviewer","rationale":"r"}]}' }
+  })
+  expect((await selectLenses(refuse, diff, 'm1')).source).toBe('selector')
+  expect(seen).toEqual([SELECTION_SCHEMA, undefined])
+  seen.length = 0
+  const overloaded = ioWith(async (req) => { seen.push(req.schema); return { isAnswered: false, text: '', reason: 'api-error', status: 529 } })
+  const out = await selectLenses(overloaded, diff, 'm1')
+  expect(seen).toEqual([SELECTION_SCHEMA, SELECTION_SCHEMA])
+  expect(out.reason).toBe('API error 529')
 })

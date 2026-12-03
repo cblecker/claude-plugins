@@ -1,7 +1,11 @@
 export type Effort = 'low' | 'medium' | 'high'
-export type RosterLens = { name: string; runsWhen: string; effort: Effort }
+// One review lens: when the selector should run it, its effort, and whether it reads the
+// project's CLAUDE.md (only code-reviewer checks project guidelines). Its persona is
+// lenses/<name>.md, read at runtime from the plugin root; lenses/UPSTREAM.json records
+// where each persona came from.
+export type RosterLens = { name: string; runsWhen: string; effort: Effort; readsClaudeMd?: true }
 export const ROSTER: readonly RosterLens[] = [
-  { name: 'code-reviewer', runsWhen: 'Always — general code correctness, maintainability, and guideline adherence.', effort: 'high' },
+  { name: 'code-reviewer', runsWhen: 'Always — general code correctness, maintainability, and guideline adherence.', effort: 'high', readsClaudeMd: true },
   { name: 'silent-failure-hunter', runsWhen: 'Changes touch error handling, try/catch, retries, or fallback logic.', effort: 'high' },
   { name: 'pr-test-analyzer', runsWhen: 'Functional code changed that should have corresponding tests.', effort: 'high' },
   { name: 'comment-analyzer', runsWhen: 'Changes touch docs files, or add or modify comments or docstrings.', effort: 'medium' },
@@ -14,3 +18,5 @@ export const LENS_NAMES = ROSTER.map((l) => l.name)
 export function lensEffort(name: string): Effort {
   return ROSTER.find((l) => l.name === name)?.effort ?? 'high'
 }
+// The persona file of a lens, relative to the plugin root.
+export const lensFile = (name: string): string => `/lenses/${name}.md`

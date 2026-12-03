@@ -9,3 +9,22 @@ const BIDI = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
 export function clean(value: unknown): string {
   return String(value ?? '').replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(CONTROL, ' ').replace(BIDI, '')
 }
+
+// HTML comments are template instructions and bot markers, never shown on
+// GitHub. Only closed comments go: an unclosed opener is usually the tag named
+// in inline code, and stripping to the end would delete everything after it.
+export function stripHtmlComments(text: unknown): string {
+  return String(text || '').replace(/<!--[\s\S]*?-->/g, '')
+}
+
+// Only trailing whitespace and extra blank lines go: indentation carries
+// meaning in code samples, YAML, and nested lists.
+export function collapseWhitespace(text: string): string {
+  return text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+export function capText(text: string, limit: number, noun: string): string {
+  if (text.length <= limit) return text
+  return text.slice(0, limit) + ' [' + noun + ' truncated: ' + (text.length - limit) + ' more chars]'
+}
+

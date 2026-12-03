@@ -1,102 +1,115 @@
 import { expect, test } from 'claude-code/testing'
-import { applyDeposit } from '../hooks/lib/deposit'
-import { parseModelJson } from '../hooks/lib/json'
+import { ACCEPTED, applyFindings, applyRefutations, applyVerdicts, NOT_COLLECTING, UNKNOWN_AGENT } from '../hooks/lib/deposit'
+import { MAX_FINDINGS, validateRefutations } from '../hooks/lib/validate'
+import { candidate, finding, runOf, slot } from './fixtures'
 
-const good = { location: { path: 'a.go', line: 3 }, severity: 'important', confidence: 85, title: 't', claim: 'c', evidence: 'e', whyItMatters: 'w' }
-const base: any = { run: 'r1', phase: 'progress', lenses: [{ name: 'code-reviewer' }], deposits: {}, verdicts: null }
+const run = runOf({ slots: { 'lens:code-reviewer': slot(), verifier: slot({ role: 'verifier', lens: undefined, agentId: 'ag2' }) } })
+const good = finding('Parser drops the last token', 'critical')
 
-test('accepts a valid submission and stores it by lens', () => {
-  const { answer, run } = applyDeposit(base, { run: 'r1', lens: 'code-reviewer', findings: [good], positiveObservations: [] }, 'findings')
-  expect(answer).toBe('accepted')
-  expect(run.deposits['code-reviewer']?.findings.length).toBe(1)
+test('an accepted deposit mints candidate ids, keeps two positives, and closes the slot', () => {
+  const out = applyFindings(run, 'ag1', { findings: [good, finding('Error is swallowed', 'important', 'PR', 0, { line: undefined, quote: undefined })], positiveObservations: ['a', 'b', 'c'] })
+  expect(out.answer).toBe(ACCEPTED)
+  expect(out.added).toEqual(['c1', 'c2'])
+  expect(out.run!.candidates.c1).toEqual({ ...good, id: 'c1', lens: 'code-reviewer' })
+  expect(out.run!.candidates.c2).toMatchObject({ path: 'PR', lens: 'code-reviewer' })
+  expect('line' in out.run!.candidates.c2!).toBe(false)
+  expect(out.run!.nextCandidate).toBe(3)
+  expect(out.run!.positives).toEqual({ 'code-reviewer': ['a', 'b'] })
+  expect(out.run!.slots['lens:code-reviewer']!.deposited).toBe(true)
+  // Accepted is final.
+  expect(applyFindings(out.run, 'ag1', { findings: [] }).answer).toMatch(/^rejected: your report was already accepted/)
 })
 
-test('rejects missing fields with named errors', () => {
-  const { answer } = applyDeposit(base, { run: 'r1', lens: 'code-reviewer', findings: [{ ...good, evidence: '' }], positiveObservations: [] }, 'findings')
-  expect(answer).toMatch(/^rejected: findings\[0\]\.evidence is required.*Resubmit\.$/)
+test('the pre-3.0 location shape is read as path and line; unknown fields are dropped', () => {
+  const { location: _l, ...rest } = { ...good, location: undefined }
+  const out = applyFindings(run, 'ag1', { findings: [{ ...rest, path: undefined, line: undefined, location: { path: 'a.go', line: 3 }, confidence: 90 }] })
+  expect(out.run!.candidates.c1).toEqual({ ...good, id: 'c1', lens: 'code-reviewer' })
 })
 
-test('rejects an unknown run nonce and an unselected lens', () => {
-  expect(applyDeposit(base, { run: 'zzz', lens: 'code-reviewer', findings: [], positiveObservations: [] }, 'findings').answer).toBe('rejected: unknown run')
-  expect(applyDeposit(base, { run: 'r1', lens: 'nope', findings: [], positiveObservations: [] }, 'findings').answer).toMatch(/lens "nope" was not selected/)
+test('a rejected deposit names what to fix and can be sent again', () => {
+  const bad = applyFindings(run, 'ag1', { findings: [
+    { ...good, failureScenario: '' },
+    { ...good, quote: ' } ' },
+    { ...good, path: 'PR' },
+    { ...good, severity: 'blocker', line: 0 },
+  ] })
+  expect(bad.run).toBe(run)
+  expect(bad.answer).toContain('findings[0].failureScenario is required')
+  expect(bad.answer).toContain('findings[1].quote is required with a line: copy the exact code line(s) at a.go:3')
+  expect(bad.answer).toContain('findings[2]: a PR-wide finding (path "PR") has no line')
+  expect(bad.answer).toContain('findings[3].severity must be critical|important|suggestion')
+  expect(bad.answer).toContain('findings[3].line must be a positive integer')
+  expect(bad.answer).toMatch(/Fix exactly these and call again\.$/)
+  expect(applyFindings(run, 'ag1', { findings: 'none' }).answer).toMatch(/findings must be an array/)
+  expect(applyFindings(run, 'ag1', { findings: Array.from({ length: MAX_FINDINGS + 1 }, () => good) }).answer).toMatch(/at most 40 findings/)
+  expect(applyFindings(run, 'ag1', { findings: [good] }).answer).toBe(ACCEPTED)
 })
 
-test('a missing run state answers unknown run without throwing', () => {
-  const out = applyDeposit(null, { run: 'r1', lens: 'code-reviewer', findings: [good], positiveObservations: [] }, 'findings')
-  expect(out.answer).toBe('rejected: unknown run')
-  expect(out.run).toBe(null)
-  expect(applyDeposit(null, { run: 'r1', items: [] }, 'followup').answer).toBe('rejected: unknown run')
+test('deposits are bound to the slot of the agent that makes them', () => {
+  expect(applyFindings(run, 'stranger', { findings: [] })).toEqual({ answer: UNKNOWN_AGENT, run, added: [] })
+  expect(applyFindings(run, undefined, { findings: [] }).answer).toBe(UNKNOWN_AGENT)
+  expect(applyFindings(null, 'ag1', { findings: [] }).answer).toBe(UNKNOWN_AGENT)
+  // The verifier cannot deposit findings, nor a lens verdicts.
+  expect(applyFindings(run, 'ag2', { findings: [] }).answer).toMatch(/^rejected: this tool is not for this agent/)
+  expect(applyVerdicts(run, 'ag1', { items: [] }).answer).toMatch(/^rejected: this tool is not for this agent/)
 })
 
-test('a prepared run that is not yet launched has no nonce to match', () => {
-  const unlaunched: any = { ...base, run: undefined }
-  expect(applyDeposit(unlaunched, { run: undefined, lens: 'code-reviewer', findings: [], positiveObservations: [] }, 'findings').answer).toBe('rejected: unknown run')
+test('a run past finding, or a slot that ended, takes no deposit', () => {
+  for (const stage of ['grouping', 'board', 'failed'] as const) expect(applyFindings({ ...run, stage }, 'ag1', { findings: [] }).answer).toBe(NOT_COLLECTING)
+  const lost = runOf({ slots: { 'lens:code-reviewer': slot({ status: 'lost' }) } })
+  expect(applyFindings(lost, 'ag1', { findings: [] }).answer).toBe(NOT_COLLECTING)
 })
 
-test('a later valid submission replaces the earlier one', () => {
-  const one = applyDeposit(base, { run: 'r1', lens: 'code-reviewer', findings: [good], positiveObservations: [] }, 'findings').run
-  const two = applyDeposit(one, { run: 'r1', lens: 'code-reviewer', findings: [], positiveObservations: ['x'] }, 'findings').run
-  expect(two.deposits['code-reviewer']).toEqual({ findings: [], positiveObservations: ['x'] })
+test('the verifier\'s verdicts are validated and stored', () => {
+  const ok = applyVerdicts(run, 'ag2', { items: [{ ask: 'a', status: 'addressed', evidence: 'e' }] })
+  expect(ok.answer).toBe(ACCEPTED)
+  expect(ok.run!.verdicts).toEqual([{ ask: 'a', status: 'addressed', evidence: 'e' }])
+  expect(ok.run!.slots.verifier!.deposited).toBe(true)
+  expect(applyVerdicts(run, 'ag2', { items: [{ ask: 'a', status: 'done', evidence: 'e' }] }).answer).toMatch(/status must be addressed\|partial\|not_addressed\|unverifiable/)
+  expect(applyVerdicts(run, 'ag2', {}).answer).toMatch(/items must be an array/)
 })
 
-test('a rejected submission leaves the run state unchanged', () => {
-  const { run } = applyDeposit(base, { run: 'r1', lens: 'code-reviewer', findings: [{ ...good, severity: 'blocker' }], positiveObservations: [] }, 'findings')
-  expect(run).toBe(base)
+// ---- refutations ----
+
+const verdict = (id: string, over: Record<string, unknown> = {}) => ({ id, verdict: 'survived', reasoning: 'checked the callers', severity: 'important', introducedByPr: 'yes', ...over })
+
+test('a refuter\'s deposit covers every finding it was given, once, each complete', () => {
+  expect(validateRefutations({ verdicts: [verdict('F1'), verdict('F2', { verdict: 'narrowed', tightenedClaim: 'only on empty input' })] }, ['F1', 'F2'])).toEqual({ entries: [
+    { id: 'F1', verdict: 'survived', reasoning: 'checked the callers', severity: 'important', introducedByPr: 'yes' },
+    { id: 'F2', verdict: 'narrowed', reasoning: 'checked the callers', severity: 'important', introducedByPr: 'yes', tightenedClaim: 'only on empty input' },
+  ] })
+  const bad = validateRefutations({ verdicts: [verdict('F1', { counterQuote: { path: 'a.go', line: 0, quote: 'x' } }), verdict('F9'), verdict('F1', { verdict: 'narrowed' })] }, ['F1', 'F2'])
+  expect(bad).toEqual({ errors: [
+    'verdicts[0].counterQuote needs path, line and the exact quoted code (at least 6 characters)',
+    'verdicts[1].id must be one of F1, F2',
+    'verdicts[2].tightenedClaim is required for narrowed',
+  ] })
+  expect(validateRefutations({ verdicts: [verdict('F1')] }, ['F1', 'F2'])).toEqual({ errors: ['missing verdicts for: F2'] })
+  // A refutation without a counter-quote is taken; code records it as contested.
+  expect(validateRefutations({ verdicts: [verdict('F1', { verdict: 'refuted' })] }, ['F1'])).toMatchObject({ entries: [{ id: 'F1', verdict: 'refuted' }] })
+  expect(validateRefutations({}, ['F1'])).toEqual({ errors: ['verdicts must be an array, one entry per finding'] })
+  expect(validateRefutations({ verdicts: [verdict('F1', { severity: 'blocker', introducedByPr: 'maybe', reasoning: '' })] }, ['F1'])).toEqual({ errors: [
+    'verdicts[0].reasoning is required', 'verdicts[0].severity must be critical|important|suggestion', 'verdicts[0].introducedByPr must be yes|no|unclear',
+  ] })
 })
 
-test('deposits are accepted only while the run is in progress', () => {
-  const input = { run: 'r1', lens: 'code-reviewer', findings: [good], positiveObservations: [] }
-  for (const phase of ['board', 'drafting', 'preview', 'posting', 'done', 'failed'] as const) {
-    const run = { ...base, phase }
-    const out = applyDeposit(run, input, 'findings')
-    expect(out.answer).toBe('rejected: this review run is no longer collecting results. Do not resubmit.')
-    expect(out.run).toBe(run)
-    const verdicts = applyDeposit(run, { run: 'r1', items: [{ ask: 'a', status: 'addressed', evidence: 'e' }] }, 'followup')
-    expect(verdicts.answer).toMatch(/^rejected: this review run is no longer collecting results\. Do not resubmit\.$/)
-    expect(verdicts.run).toBe(run)
-  }
-  expect(applyDeposit(base, input, 'findings').answer).toBe('accepted')
-})
-
-test('a cancelled run refuses a late deposit, and the nonce is still checked first', () => {
-  const cancelled = { ...base, phase: 'failed', error: 'Cancelled', taskId: 't1' }
-  expect(applyDeposit(cancelled, { run: 'r1', lens: 'code-reviewer', findings: [good], positiveObservations: [] }, 'findings').answer).toMatch(/no longer collecting results/)
-  expect(applyDeposit(cancelled, { run: 'zzz', lens: 'code-reviewer', findings: [good], positiveObservations: [] }, 'findings').answer).toBe('rejected: unknown run')
-})
-
-test('findings validation names severity, confidence, location and shape errors', () => {
-  const answer = (f: unknown, extra: object = {}) =>
-    applyDeposit(base, { run: 'r1', lens: 'code-reviewer', findings: [f], positiveObservations: [], ...extra }, 'findings').answer
-  expect(answer({ ...good, severity: 'blocker' })).toMatch(/findings\[0\]\.severity must be critical\|important\|suggestion/)
-  expect(answer({ ...good, confidence: 101 })).toMatch(/findings\[0\]\.confidence must be a number 0-100/)
-  expect(answer({ ...good, confidence: '85' })).toMatch(/findings\[0\]\.confidence must be a number 0-100/)
-  expect(answer({ ...good, location: { line: 3 } })).toMatch(/findings\[0\]\.location\.path is required/)
-  expect(answer(null)).toMatch(/findings\[0\]\.title is required/)
-  expect(answer(good, { findings: 'nope' })).toMatch(/findings must be an array/)
-  expect(answer(good, { positiveObservations: undefined })).toMatch(/positiveObservations must be an array of strings/)
-})
-
-test('verdicts validate status enum', () => {
-  const { answer } = applyDeposit(base, { run: 'r1', items: [{ ask: 'a', status: 'done', evidence: 'e' }] }, 'followup')
-  expect(answer).toMatch(/items\[0\]\.status must be addressed\|partial\|not_addressed\|unverifiable/)
-})
-
-test('verdicts require an items array and store valid ones on the run', () => {
-  expect(applyDeposit(base, { run: 'r1' }, 'followup').answer).toMatch(/items must be an array/)
-  const items = [{ ask: 'a', status: 'addressed', evidence: 'e' }]
-  const out = applyDeposit(base, { run: 'r1', items }, 'followup')
-  expect(out.answer).toBe('accepted')
-  expect(out.run.verdicts).toEqual(items)
-})
-
-test('rejection lists at most ten errors', () => {
-  const bad = Array.from({ length: 5 }, () => ({}))
-  const { answer } = applyDeposit(base, { run: 'r1', lens: 'code-reviewer', findings: bad, positiveObservations: [] }, 'findings')
-  expect(answer.slice('rejected: '.length).split('; ').length).toBe(10)
-})
-
-test('parseModelJson strips fences and prose', () => {
-  expect(parseModelJson('```json\n{"a":1}\n```')).toEqual({ a: 1 })
-  expect(parseModelJson('Here you go:\n{"a":2}\nThanks')).toEqual({ a: 2 })
-  expect(parseModelJson('nope')).toBe(null)
+test('a refutation stands on a counter-quote found in the code; otherwise it is contested', () => {
+  const run = runOf({
+    stage: 'challenging',
+    slots: { 'refuter:1': slot({ role: 'refuter', lens: undefined, groupIds: ['F1', 'F2'], agentId: 'rf1' }) },
+    candidates: { c1: candidate('c1', 'code-reviewer', finding('one')), c2: candidate('c2', 'code-reviewer', finding('two', 'important', 'b.go')) },
+    groups: [{ id: 'F1', members: ['c1'], challenge: 'running' }, { id: 'F2', members: ['c2'], challenge: 'running' }],
+  })
+  const cq = { path: 'a.go', line: 9, quote: 'if s == "" { return nil }' }
+  const out = applyRefutations(run, 'rf1', [
+    { id: 'F1', verdict: 'refuted', reasoning: 'guarded', severity: 'important', introducedByPr: 'yes', counterQuote: cq },
+    { id: 'F2', verdict: 'refuted', reasoning: 'guarded', severity: 'important', introducedByPr: 'yes', counterQuote: { ...cq, path: 'b.go' } },
+  ], { F1: { quote: 'moved', line: 7 }, F2: { quote: 'missing', line: 9 } })
+  expect(out.answer).toBe(ACCEPTED)
+  expect(out.run!.groups.map((g) => [g.id, g.refutation!.verdict, g.refutation!.counterCheck, g.challenge])).toEqual([['F1', 'refuted', 'moved', 'running'], ['F2', 'contested', 'missing', 'running']])
+  // A moved counter-quote carries the line it was found at.
+  expect(out.run!.groups[0]!.refutation!.counterQuote!.line).toBe(7)
+  expect(out.run!.slots['refuter:1']!.deposited).toBe(true)
+  // A finder cannot send refutations.
+  expect(applyRefutations({ ...run, slots: { ...run.slots, lens: slot({ agentId: 'ag1' }) } }, 'ag1', [], {}).answer).toMatch(/^rejected: this tool is not for this agent/)
 })

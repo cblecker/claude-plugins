@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { computeDelta, detectFollowUp, parseDeltaHunks } from '../hooks/lib/followup'
+import { computeDelta, detectFollowUp, parseDeltaHunks, prPaths, deltaFiles } from '../hooks/lib/followup'
 import type { Io, ProcResult } from '../hooks/lib/io'
 import type { Review, Thread } from '../hooks/lib/types'
 
@@ -295,4 +295,32 @@ test('computeDelta is unavailable when git cannot be run', async () => {
     complete: async () => { throw new Error('unused') },
   }
   expect(await computeDelta(io, '/repo', reviewed, head)).toEqual({ available: false })
+})
+
+// ---- delta-first ----
+
+test('prPaths reads the head paths from name-status: renames by their new name, deletions gone', () => {
+  expect(prPaths('M\ta.go\nR087\told.go\tnew.go\nD\tgone.go\nA\tadded.go\nC100\tsrc.go\tcopy.go\n')).toEqual(['a.go', 'new.go', 'added.go', 'copy.go'])
+})
+
+test('deltaFiles: the PR paths whose content differs from the baseline; one fetch for a missing baseline, then null', async () => {
+  const B = '1'.repeat(40)
+  const H = '2'.repeat(40)
+  const calls: string[] = []
+  const io = (has: boolean[]): Io => ({
+    run: async (argv) => {
+      calls.push(argv.slice(1).join(' '))
+      if (argv[1] === 'cat-file') return { exitCode: has.shift() ? 0 : 1, stdout: '', stderr: '' }
+      if (argv[1] === 'fetch') return { exitCode: 0, stdout: '', stderr: '' }
+      return { exitCode: 0, stdout: 'a.go\nnot-in-pr.go\n', stderr: '' }
+    },
+    mcp: async () => ({}), complete: async () => ({ isAnswered: false, text: '' }),
+  })
+  expect(await deltaFiles(io([true]), '/w', B, H, ['a.go', 'b.go'])).toEqual(['a.go'])
+  expect(calls.at(-1)).toBe(`-c core.quotePath=false --literal-pathspecs diff --name-only --no-renames ${B} ${H} -- a.go b.go`)
+  calls.length = 0
+  expect(await deltaFiles(io([false, true]), '/w', B, H, ['a.go'])).toEqual(['a.go'])
+  expect(calls).toContain(`fetch origin ${B}`)
+  expect(await deltaFiles(io([false, false]), '/w', B, H, ['a.go'])).toBe(null)
+  expect(await deltaFiles(io([true]), '/w', 'HEAD', H, ['a.go'])).toBe(null)
 })

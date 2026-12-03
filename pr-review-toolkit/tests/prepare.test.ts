@@ -51,10 +51,6 @@ const MCP: Record<string, McpAnswer> = {
 
 // The model picks pr-test-analyzer and reports a shape whose counts are wrong on purpose:
 // the run's counts come from git's shortstat.
-const SELECTION = JSON.stringify({
-  lenses: [{ name: 'pr-test-analyzer', rationale: 'tests' }],
-  shape: { fileCount: 99, additions: 999, deletions: 999, notableAreas: ['a.go'] },
-})
 
 type World = { git?: Record<string, ProcResult>; mcp?: Record<string, McpAnswer>; complete?: CompleteResult }
 
@@ -64,6 +60,7 @@ function world(over: World = {}) {
   const keys = Object.keys(git).sort((a, b) => b.length - a.length)
   const runs: { line: string; cwd?: string }[] = []
   const tools: { key: string; args: Record<string, unknown> }[] = []
+  const completions: number[] = []
   const io: Io = {
     run: async (argv, opts) => {
       if (argv[0] !== 'git') throw new Error(`unexpected command ${argv.join(' ')}`)
@@ -82,9 +79,9 @@ function world(over: World = {}) {
       if (v && typeof v === 'object' && 'toolError' in v) return { isError: true, content: [{ type: 'text', text: String((v as { toolError: unknown }).toolError) }] }
       return { content: [{ type: 'text', text: JSON.stringify(v) }] }
     },
-    complete: async () => over.complete ?? { isAnswered: true, text: SELECTION },
+    complete: async () => { completions.push(1); return over.complete ?? { isAnswered: true, text: '' } },
   }
-  return { io, runs, tools, called: (key: string) => tools.some((t) => t.key === key), ran: (prefix: string) => runs.some((r) => r.line.startsWith(prefix)) }
+  return { io, runs, tools, completions, called: (key: string) => tools.some((t) => t.key === key), ran: (prefix: string) => runs.some((r) => r.line.startsWith(prefix)) }
 }
 
 async function prepared(over: World = {}, existing: RunState | null = null): Promise<RunState> {
@@ -108,24 +105,22 @@ test('prepares the whole run: PR, pinned range, lenses, summary, empty review st
   const out = await prepareReview(w.io, null)
   expect('run' in out).toBe(true)
   const run = (out as { run: RunState }).run
+  expect(run.runId).toMatch(/^r[0-9a-z]+$/)
   expect(run).toEqual({
-    handle: 'o/r#1', phase: 'progress', warnings: [],
+    v: 3, runId: run.runId, handle: 'o/r#1', stage: 'selecting', warnings: [], startedAt: 0,
     pr: { owner: 'o', repo: 'r', number: 1, title: 'Title', body: 'Body', author: 'author', state: 'open', baseRef: 'main', headSha: HEAD, mergeableState: 'clean', baseRepo: 'o/r' },
     checkoutPath: '/w', mergeBase: MB, baseAheadCount: 2, reviewerLogin: 'me',
     diff: { nameStatus: 'M\ta.go\n', numstat: '3\t1\ta.go\n', shortstat: SHORTSTAT },
-    summary: { scale: 'small', changedFileCount: 1, additions: 3, deletions: 1, notableAreas: ['a.go'], shapeUnavailable: false },
-    lenses: [
-      { name: 'code-reviewer', effort: 'high', rationale: 'General correctness always runs.' },
-      { name: 'pr-test-analyzer', effort: 'high', rationale: 'tests' },
-    ],
-    lensSource: 'selector',
+    summary: { scale: 'small', changedFileCount: 1, additions: 3, deletions: 1, notableAreas: [], shapeUnavailable: false },
+    scope: { mode: 'full' },
+    lenses: [], lensSource: 'selector',
     threads: [], threadCollectionFailed: false, reviews: [], reviewsCollectionFailed: false,
     followUp: null,
-    deposits: {}, verdicts: null, selected: [], drafts: [], event: null, posted: [],
+    prior: [], slots: {}, candidates: {}, nextCandidate: 1, positives: {}, verdicts: null, groups: [], dismissed: [],
+    selected: [], drafts: [], event: null, posted: [],
   })
-  // Not launched: no nonce and no task until the launch hook sets them.
-  expect('run' in run).toBe(false)
-  expect('taskId' in run).toBe(false)
+  // Selection is the next stage's, not prepare's: no model call here.
+  expect(w.completions.length).toBe(0)
   // The base is fetched and the range pinned in the checkout root.
   expect(w.runs.find((r) => r.line === 'fetch origin refs/heads/main')!.cwd).toBe('/w')
   expect(w.called('get_me')).toBe(true)
@@ -134,9 +129,9 @@ test('prepares the whole run: PR, pinned range, lenses, summary, empty review st
 
 // ---- R1: a run in flight is never replaced ----
 
-test('refuses while a launched run is in progress, without touching git or GitHub', async () => {
+test('refuses while a run is being made, without touching git or GitHub', async () => {
   const w = world()
-  const existing = { ...(await prepared()), run: 'rx', taskId: 't1' }
+  const existing = await prepared()
   expect(await failure(w, existing)).toBe('A review run is already in progress for o/r#1; cancel it in the review pane first.')
   expect(w.runs.length).toBe(0)
   expect(w.tools.length).toBe(0)
@@ -144,16 +139,15 @@ test('refuses while a launched run is in progress, without touching git or GitHu
 
 test('refuses while a review is being posted, without touching git or GitHub', async () => {
   const w = world()
-  const existing: RunState = { ...(await prepared()), run: 'rx', taskId: 't1', phase: 'posting' }
+  const existing: RunState = { ...(await prepared()), stage: 'posting' }
   expect(await failure(w, existing)).toBe('The review of o/r#1 is being posted; wait for posting to finish.')
   expect(w.runs.length).toBe(0)
   expect(w.tools.length).toBe(0)
 })
 
-test('replaces a finished run or one that was prepared but never launched', async () => {
+test('replaces a run that is past the working stages', async () => {
   const before = await prepared()
-  expect((await prepared({}, { ...before, run: 'rx', taskId: 't1', phase: 'board' })).phase).toBe('progress')
-  expect((await prepared({}, before)).handle).toBe('o/r#1')
+  for (const stage of ['board', 'done', 'failed'] as const) expect((await prepared({}, { ...before, stage })).stage).toBe('selecting')
 })
 
 // ---- each check ----
@@ -162,7 +156,7 @@ test('a checkout git cannot read is an error naming git\'s complaint', async () 
   const w = world({ git: { 'rev-parse HEAD': fail('fatal: not a git repository (or any of the parent directories): .git', 128) } })
   const e = await failure(w)
   expect(e).toMatch(/not a git repository/)
-  expect(e).toContain('Run /pr-review-toolkit:review-pr from a git checkout of the PR head')
+  expect(e).toContain('Run /review-pr from a git checkout of the PR head')
   expect(w.tools.length).toBe(0)
 })
 
@@ -184,7 +178,7 @@ test('a head that differs from the checkout stops with the push or fetch fix', a
   expect(e).toMatch(new RegExp(OLD))
   expect(e).toMatch(/push/)
   expect(e).toMatch(/fetch/)
-  expect(e).toContain('then run /pr-review-toolkit:review-pr again.')
+  expect(e).toContain('then run /review-pr again.')
   expect(w.ran('fetch')).toBe(false)
 })
 
@@ -197,7 +191,7 @@ test('an origin that is not the PR\'s base repository stops (R18), compared with
   expect(e).toMatch(/upstream\/r/)
   expect(e).toMatch(/o\/r/)
   expect(e).toMatch(/git remote set-url origin/)
-  expect(e).toContain('and run /pr-review-toolkit:review-pr again.')
+  expect(e).toContain('and run /review-pr again.')
   expect((await prepared({ mcp: { 'pull_request_read:get': prJson({ base: { ref: 'main', repo: { full_name: 'O/R' } } }) } })).pr.baseRepo).toBe('O/R')
 })
 
@@ -314,17 +308,9 @@ test('a follow-up without a reviewed commit has no delta and runs no delta git',
 
 // ---- summary and lens selection ----
 
-test('the summary counts come from git\'s shortstat; notable areas from the model', async () => {
+test('the summary counts come from git\'s shortstat', async () => {
   const run = await prepared({ git: { 'diff --shortstat': ok(' 30 files changed, 100 insertions(+), 5 deletions(-)\n') } })
-  expect(run.summary).toEqual({ scale: 'medium', changedFileCount: 30, additions: 100, deletions: 5, notableAreas: ['a.go'], shapeUnavailable: false })
-})
-
-test('a failed selection runs every lens and still reports the counts', async () => {
-  const run = await prepared({ complete: { isAnswered: true, text: 'not json' } })
-  expect(run.lensSource).toBe('all-lenses-fallback')
-  expect(run.lenses.length).toBe(8)
-  expect(run.lenses[0]!.name).toBe('code-reviewer')
-  expect(run.summary).toEqual({ scale: 'small', changedFileCount: 1, additions: 3, deletions: 1, notableAreas: [], shapeUnavailable: false })
+  expect(run.summary).toEqual({ scale: 'medium', changedFileCount: 30, additions: 100, deletions: 5, notableAreas: [], shapeUnavailable: false })
 })
 
 test('scaleOf follows the workflow\'s thresholds on files and churn', () => {
@@ -335,4 +321,49 @@ test('scaleOf follows the workflow\'s thresholds on files and churn', () => {
   expect(scaleOf(0, 5001)).toBe('large')
   expect(scaleOf(251, 0)).toBe('very_large')
   expect(scaleOf(0, 20001)).toBe('very_large')
+})
+
+// ---- memory and delta-first ----
+
+const DELTA_GIT = { 'cat-file -e': ok(''), '-c core.quotePath=false --literal-pathspecs diff --name-only': ok('a.go\n') }
+const START = { runId: 'r1', startedAt: 0 }
+async function preparedWith(over: World, opts: Parameters<typeof prepareReview>[3]): Promise<RunState> {
+  const out = await prepareReview(world(over).io, null, START, opts)
+  if ('error' in out) throw new Error(out.error)
+  return out.run
+}
+const memoryOf = (value: unknown) => async () => value as never
+
+test('a memory baseline makes a delta-first review of the files changed since, with the earlier findings', async () => {
+  const finding = { id: 'm1', path: 'a.go', title: 't', claim: 'c', severity: 'important', disposition: 'dismissed', headSha: OLD }
+  const keys: string[] = []
+  const run = await preparedWith({ git: DELTA_GIT }, { deltaFirst: true, recall: async (key) => { keys.push(key); return { v: 1, touchedAt: 1, actedHead: OLD, findings: [finding as never] } } })
+  expect(keys).toEqual(['pr:o/r#1'])
+  expect(run.scope).toEqual({ mode: 'delta', from: OLD, source: 'memory', files: ['a.go'], totalFiles: 1 })
+  expect(run.prior).toEqual([finding])
+})
+
+test('delta-first off, or no baseline, reviews in full', async () => {
+  const mem = memoryOf({ v: 1, touchedAt: 1, actedHead: OLD, findings: [] })
+  expect((await preparedWith({ git: DELTA_GIT }, { deltaFirst: false, recall: mem })).scope).toEqual({ mode: 'full' })
+  expect((await preparedWith({ git: DELTA_GIT }, { deltaFirst: true, recall: memoryOf(null) })).scope).toEqual({ mode: 'full' })
+})
+
+test('a baseline that cannot be read, even after a fetch, makes a full review that says so', async () => {
+  const run = await preparedWith({ git: { 'cat-file -e': fail('missing'), [`fetch origin ${OLD}`]: ok('') } }, { deltaFirst: true, recall: memoryOf({ v: 1, touchedAt: 1, actedHead: OLD, findings: [] }) })
+  expect(run.scope).toEqual({ mode: 'full' })
+  expect(run.warnings).toContain('The commit you last reviewed is not available, so this is a full review.')
+})
+
+test('a memory that cannot be read is a warning on the board, not a failed review', async () => {
+  const run = await preparedWith({}, { deltaFirst: true, recall: async () => 'failed' })
+  expect(run.memoryFailed).toBe(true)
+  expect(run.prior).toEqual([])
+  const thrown = await preparedWith({}, { deltaFirst: true, recall: async () => { throw new Error('locked') } })
+  expect(thrown.memoryFailed).toBe(true)
+})
+
+test('reviewing the head already reviewed has nothing changed to review', async () => {
+  const run = await preparedWith({ git: DELTA_GIT }, { deltaFirst: true, recall: memoryOf({ v: 1, touchedAt: 1, actedHead: HEAD, findings: [] }) })
+  expect(run.scope).toEqual({ mode: 'delta', from: HEAD, source: 'memory', files: [], totalFiles: 1 })
 })

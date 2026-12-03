@@ -1,14 +1,13 @@
 import { expect, test } from 'claude-code/testing'
-import { LENS_NAMES, lensEffort } from '../hooks/lib/roster'
+import { LENS_NAMES, lensEffort, ROSTER } from '../hooks/lib/roster'
 
-test('roster pins the workflow REVIEWERS keys', () => {
+test('the roster names the eight lenses, code-reviewer first', () => {
   expect(LENS_NAMES).toEqual([
     'code-reviewer', 'silent-failure-hunter', 'pr-test-analyzer', 'comment-analyzer',
     'type-design-analyzer', 'security-reviewer', 'api-compat-reviewer', 'concurrency-reviewer',
   ])
-})
-
-test('efforts match the workflow (comment-analyzer medium, rest high)', () => {
   expect(lensEffort('comment-analyzer')).toBe('medium')
   expect(lensEffort('code-reviewer')).toBe('high')
+  expect(ROSTER.filter((l) => l.readsClaudeMd).map((l) => l.name)).toEqual(['code-reviewer'])
 })
+
