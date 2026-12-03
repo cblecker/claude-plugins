@@ -62,7 +62,7 @@ export function preparingRun(runId: string, now: number): RunState {
 export function begin(cur: RunState | null, runId: string, now: number, full = false): Step {
   const busy = inFlightError(cur)
   if (busy) return { run: cur, effects: [], refused: busy }
-  return { run: { ...preparingRun(runId, now), ...(full ? { fullReview: true as const } : {}) }, effects: [{ kind: 'prepare', ...(full ? { full } : {}) }] }
+  return { run: { ...preparingRun(runId, now), ...(full ? { fullReview: true as const } : {}) }, effects: [...stopAll(cur), { kind: 'prepare', ...(full ? { full } : {}) }] }
 }
 
 // Prepare answered: the run, or why there is none.
@@ -118,6 +118,8 @@ export const AT_LIMIT = /running at once/i
 // concurrency limit) queues it again, until it has been refused maxAttempts times.
 export function spawned(cur: RunState | null, runId: string, key: string, out: SpawnOutcome, limits: Limits): Step {
   const wanted = same(cur, runId) && alive(cur) ? cur.slots[key] : undefined
+  // The tick adopted this agent already (a slow spawn answer): nothing changes.
+  if (wanted?.status === 'running' && 'agentId' in out && wanted.agentId === out.agentId) return keep(cur)
   // An agent nobody wants any more (a cancelled run, a slot that moved on) is stopped.
   if (!cur || !wanted || wanted.status !== 'starting') return 'agentId' in out ? { run: cur, effects: [{ kind: 'stop', agentId: out.agentId }] } : keep(cur)
   const s = wanted
@@ -155,6 +157,8 @@ export function agentEnded(cur: RunState | null, agentId: string, ended: Ended, 
 export type LiveAgents = { byId: Record<string, string>; byName: Record<string, string>; tokens?: Record<string, number> } | null
 const ENDED = ['completed', 'failed', 'killed']
 const START_GRACE_MS = 2 * 60000
+// How long a just-spawned agent may be missing from the list before it counts as gone.
+const LIST_GRACE_MS = 60000
 
 // The tick: a slot past its deadline is stopped and fails; a running slot whose agent has
 // ended or gone (a missed turn.complete) settles; a slot stuck starting (a reload lost its
@@ -171,7 +175,8 @@ export function tick(cur: RunState | null, live: LiveAgents, limits: Limits): St
     } else if (s.status === 'running' && live && s.agentId) {
       const status = live.byId[s.agentId]
       const tokens = live.tokens?.[s.agentId]
-      if (status === undefined || ENDED.includes(status)) {
+      const gone = status === undefined && (s.deposited || limits.now - (s.startedAt ?? 0) > LIST_GRACE_MS)
+      if (gone || (status !== undefined && ENDED.includes(status))) {
         slot = s.deposited ? { ...s, status: 'done', endedAt: limits.now } : { ...s, status: status === undefined ? 'lost' : 'failed', endedAt: limits.now, reason: status === undefined ? 'its agent is gone' : 'ended without a report' }
       } else if (tokens !== undefined && tokens !== s.tokens) slot = { ...s, tokens }
     } else if (s.status === 'starting' && live && limits.now - (s.startedAt ?? 0) > START_GRACE_MS) {

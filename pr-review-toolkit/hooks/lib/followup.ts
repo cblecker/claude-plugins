@@ -11,7 +11,9 @@ export const SHA_RE = /^[0-9a-f]{7,40}$/
 // string, and an account that differs in case or by a `[bot]` suffix is a
 // different account.
 // Returns null when this is a first review; the caller adds the delta.
-export function detectFollowUp(threads: Thread[], reviews: Review[], login: string, prAuthor: string): Omit<FollowUpContext, 'delta'> | null {
+// preferCommit is the head the person last acted on (from memory), used to pick
+// among bodyless reviews when nothing more substantive exists.
+export function detectFollowUp(threads: Thread[], reviews: Review[], login: string, prAuthor: string, preferCommit?: string): Omit<FollowUpContext, 'delta'> | null {
   // On the reviewer's own PR their threads and comments are author notes, not
   // a review of the code, so follow-up detection is skipped.
   const followUpLogin = login !== '' && login.toLowerCase() !== String(prAuthor || '').toLowerCase() ? login : ''
@@ -26,10 +28,14 @@ export function detectFollowUp(threads: Thread[], reviews: Review[], login: stri
   // body. Skip those so replying (including via this skill) never moves the
   // baseline or makes a PR author who only replied look like a reviewer. An
   // inline-only COMMENTED review is indistinguishable, so it counts only when
-  // the reviewer has threads and nothing more substantive exists.
+  // the reviewer has threads and nothing more substantive exists: then the
+  // newest one at preferCommit, else the oldest, since later ones may be replies.
   const hasBody = (review: Review): boolean => typeof review.body === 'string' && review.body.trim() !== ''
   const substantive = myReviews.filter((review) => review.state !== 'COMMENTED' || hasBody(review))
-  const lastReview = substantive[0] || (myThreads.length > 0 ? myReviews[0] || null : null)
+  const fallback = (): Review | null => myThreads.length === 0
+    ? null
+    : (preferCommit ? myReviews.find((review) => review.commitId === preferCommit) : undefined) || myReviews[myReviews.length - 1] || null
+  const lastReview = substantive[0] || fallback()
   // Summaries of the reviewer's reviews, oldest first. The verifier decides
   // which of their asks still apply; encoding GitHub's review-state rules here
   // is what it is better placed to judge. Bodyless decisions stay in as state
@@ -174,7 +180,8 @@ export async function computeDelta(io: Io, root: string, reviewedCommit: string,
 }
 
 // The PR's changed paths at the head, from `git diff --name-status` (a rename or copy
-// names its new path; a deleted file is gone at the head).
+// names its new path; a deleted file is gone at the head). git C-quotes a path that
+// holds a tab, quote or backslash; it is decoded here.
 export function prPaths(nameStatus: string): string[] {
   const out: string[] = []
   for (const line of nameStatus.split('\n')) {
@@ -182,7 +189,7 @@ export function prPaths(nameStatus: string): string[] {
     const status = cols[0] ?? ''
     if (!status || status.startsWith('D')) continue
     const path = /^[RC]/.test(status) ? cols[2] : cols[1]
-    if (path) out.push(path)
+    if (path) out.push(headerPath(path))
   }
   return out
 }
@@ -202,9 +209,10 @@ export async function deltaFiles(io: Io, root: string, baseline: string, head: s
       if (!(await has())) return null
     }
     if (!paths.length) return []
-    const r = await io.run(['git', '-c', 'core.quotePath=false', '--literal-pathspecs', 'diff', '--name-only', '--no-renames', baseline, head, '--', ...paths], opts)
+    // -z: raw paths, NUL-separated, never C-quoted.
+    const r = await io.run(['git', '-c', 'core.quotePath=false', '--literal-pathspecs', 'diff', '--name-only', '-z', '--no-renames', baseline, head, '--', ...paths], opts)
     if (r.exitCode !== 0 || r.truncated) return null
-    const changed = new Set(String(r.stdout).split('\n').filter(Boolean))
+    const changed = new Set(String(r.stdout).split('\0').filter(Boolean))
     return paths.filter((p) => changed.has(p))
   } catch {
     return null

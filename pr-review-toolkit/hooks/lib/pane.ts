@@ -628,7 +628,7 @@ function failedView(run: RunState): ViewNode {
     warn(run.error === CANCELLED ? 'Review cancelled.' : `Review failed: ${run.error ?? 'unknown error'}`),
     run.posted.length ? text(`Already posted to ${run.handle}: ${run.posted.join(', ')}.`) : null,
     ...run.warnings.map(warn),
-    dim('Run /pr-review-toolkit:review-pr to start a new review.'),
+    dim('Run /review-pr to start a new review.'),
   ])
 }
 
@@ -702,7 +702,9 @@ export function tooPickyRun(run: RunState | null): RunState | null {
   const board = tooPicky(run.board)
   if (board === run.board) return run
   const kept = new Set(board.recommendedToPost.map((i) => i.id))
-  return { ...run, board, selected: run.selected.filter((id) => id.startsWith('P') || kept.has(id)) }
+  const placed = { ...run.placed }
+  for (const i of run.board.recommendedToPost) if (!kept.has(i.id)) placed[i.id] = 'discussionOnly'
+  return { ...run, board, placed, selected: run.selected.filter((id) => id.startsWith('P') || kept.has(id)) }
 }
 
 // Draft: the run that asks Claude for drafts, or null when there is nothing to draft.

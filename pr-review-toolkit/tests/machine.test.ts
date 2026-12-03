@@ -17,7 +17,10 @@ test('begin starts a run being prepared, unless one is being made or posted', ()
   expect(out.effects).toEqual([{ kind: 'prepare' }])
   const busy = runOf({ stage: 'finding' })
   expect(begin(busy, 'r2', 5)).toEqual({ run: busy, effects: [], refused: 'A review run is already in progress for o/r#1; cancel it in the review pane first.' })
-  expect(begin(runOf({ stage: 'board' }), 'r2', 5).run!.runId).toBe('r2')
+  // A replaced board run's challenges still running are stopped.
+  const replaced = begin(runOf({ stage: 'board', slots: { 'refuter:1': slot({ role: 'refuter', agentId: 'ref1' }) } }), 'r2', 5)
+  expect(replaced.run!.runId).toBe('r2')
+  expect(replaced.effects).toEqual([{ kind: 'stop', agentId: 'ref1' }, { kind: 'prepare' }])
 })
 
 test('prepare answers onto its own run only: an error fails it, a run moves on to selection', () => {
@@ -104,8 +107,10 @@ test('an agent that ended before its id was written is settled by the tick from 
   const live = { byId: { ag1: 'completed', ag2: 'running' }, byName: {} }
   const out = tick(run, live, L())
   expect(out.run!.slots['lens:a']).toMatchObject({ status: 'failed', reason: 'ended without a report' })
-  const gone = tick(run, { byId: { ag2: 'running' }, byName: {} }, L()).run!
+  const gone = tick(run, { byId: { ag2: 'running' }, byName: {} }, L({ now: 90000 })).run!
   expect(gone.slots['lens:a']).toMatchObject({ status: 'lost', reason: 'its agent is gone' })
+  // An agent spawned moments ago may not be listed yet.
+  expect(tick(run, { byId: { ag2: 'running' }, byName: {} }, L({ now: 30000 })).run!.slots['lens:a']!.status).toBe('running')
 })
 
 test('the tick stops an agent past its deadline, and adopts a starting slot\'s agent by spawn name', () => {
@@ -116,6 +121,8 @@ test('the tick stops an agent past its deadline, and adopts a starting slot\'s a
   expect(out.run!.slots['lens:a']).toMatchObject({ status: 'failed', reason: 'timed out after 15 minutes' })
   expect(out.run!.slots['lens:b']).toMatchObject({ status: 'running', agentId: 'ag7' })
   expect(out.effects).toContainEqual({ kind: 'stop', agentId: 'ag1' })
+  // The spawn's own answer arriving after the adoption changes nothing.
+  expect(spawned(out.run, 'r1', 'lens:b', { agentId: 'ag7' }, L({ now: 200000 }))).toEqual({ run: out.run, effects: [] })
   // With no agent of that name, a stuck slot is queued again, and starts again room allowing.
   const requeued = tick(late, { byId: { ag1: 'running' }, byName: {} }, L({ now: 200000, capacity: 1 }))
   expect(requeued.run!.slots['lens:b']).toMatchObject({ status: 'starting', startedAt: 200000 })

@@ -1,5 +1,5 @@
 import type { Io } from './io'
-import type { Candidate, CandidateCheck, QuoteCheck, RunState, Severity } from './types'
+import type { Candidate, CandidateCheck, QuoteCheck, RunState } from './types'
 import { SHA_RE } from './followup'
 import { inDiff, pathHunks } from './posting'
 import type { Hunks } from './posting'
@@ -14,11 +14,18 @@ export const QUOTE_WINDOW = 5
 // The quote's lines, trimmed, blanks dropped: what must appear in the file, in order.
 const quoteLines = (quote: string): string[] => quote.split('\n').map((l) => l.trim()).filter(Boolean)
 
-// Whether the quote's lines appear at file lines start.. (0-based), each line holding its
-// quote line (a quote may cut a long line short).
-function matchesAt(file: string[], start: number, q: string[]): boolean {
-  if (start < 0 || start + q.length > file.length) return false
-  return q.every((ql, j) => file[start + j]!.includes(ql))
+// Where the quote's lines, starting at file line start (0-based), end: each line holding
+// its quote line (a quote may cut a long line short), blank file lines between them
+// skipped. -1 when they do not appear there.
+function matchesAt(file: string[], start: number, q: string[]): number {
+  if (start < 0 || start >= file.length || !file[start]!.includes(q[0]!)) return -1
+  let i = start + 1
+  for (let j = 1; j < q.length; i++) {
+    if (i >= file.length) return -1
+    if (file[i]!.includes(q[j]!)) j++
+    else if (file[i]!.trim() !== '') return -1
+  }
+  return i - 1
 }
 
 // Where the quote stands in the file, and the line the finding should carry. The quote
@@ -32,15 +39,15 @@ export function quoteCheck(fileText: FileRead, line: number, quote: string, wind
   if (!q.length) return { quote: 'missing', line }
   const file = fileText.split('\n')
   const at = line - 1
-  // Covers the line: a start from at-(n-1) to at.
-  for (let s = at - q.length + 1; s <= at; s++) if (matchesAt(file, s, q)) return { quote: 'ok', line }
+  // Covers the line: a start at or before it (blank lines may lengthen the span) and an end at or after it.
+  for (let s = at - q.length + 1 - window; s <= at; s++) if (s >= 0 && matchesAt(file, s, q) >= at) return { quote: 'ok', line }
   let best: number | null = null
   for (let d = 1; d <= window && best === null; d++) {
-    for (const s of [at - d - q.length + 1, at + d]) if (best === null && matchesAt(file, s, q)) best = s
+    for (const s of [at - d - q.length + 1, at + d]) if (best === null && matchesAt(file, s, q) !== -1) best = s
   }
   if (best === null) {
     const all: number[] = []
-    for (let s = 0; s + q.length <= file.length && all.length < 2; s++) if (matchesAt(file, s, q)) all.push(s)
+    for (let s = 0; s + q.length <= file.length && all.length < 2; s++) if (matchesAt(file, s, q) !== -1) all.push(s)
     if (all.length === 1) best = all[0]!
   }
   return best === null ? { quote: 'missing', line } : { quote: 'moved', line: best + 1 }
@@ -92,27 +99,15 @@ export async function runChecks(io: Io, run: Pick<RunState, 'pr' | 'checkoutPath
   return out
 }
 
-const RANK: Record<Severity, number> = { critical: 0, important: 1, suggestion: 2 }
-
 // The run with check results written onto its candidates (a moved quote corrects the
-// line), and exact duplicates merged: two candidates of one lens at one path and
-// corrected line keep the more severe (the earlier on a tie). Only candidates the run
-// still holds are touched, so results for another run change nothing.
+// line). Duplicates are left to synthesis, which does all grouping. Only candidates the
+// run still holds are touched, so results for another run change nothing.
 export function applyChecks(run: RunState, results: CheckResults): RunState {
   const candidates = { ...run.candidates }
   for (const [id, r] of Object.entries(results)) {
     const c = candidates[id]
     if (!c) continue
     candidates[id] = { ...c, check: r.check, ...(r.line !== undefined ? { line: r.line } : {}) }
-  }
-  const seen = new Map<string, string>()
-  for (const c of Object.values(candidates).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)))) {
-    if (!c.check || c.line === undefined || c.check.quote === 'missing') continue
-    const key = JSON.stringify([c.lens, c.path, c.line])
-    const kept = seen.get(key)
-    if (!kept) { seen.set(key, c.id); continue }
-    const k = candidates[kept]!
-    if (RANK[c.severity] < RANK[k.severity]) { delete candidates[kept]; seen.set(key, c.id) } else delete candidates[c.id]
   }
   return { ...run, candidates }
 }

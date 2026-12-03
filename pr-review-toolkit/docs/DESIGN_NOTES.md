@@ -10,7 +10,7 @@ GitHub's synthetic `refs/pull/N/merge` ref is lazily computed, absent when the
 PR is conflicted, and stale after pushes. Reviewing the PR head means findings
 anchor to head line numbers from birth, a merge-conflicted PR reviews fine, and
 mergeability is a signal on the board. Base movement is reported as a count
-(`git rev-list --count HEAD..FETCH_HEAD`), not analyzed.
+(`git rev-list --count <head>..FETCH_HEAD`), not analyzed.
 
 ## Checkout as precondition
 
@@ -113,8 +113,7 @@ candidates raise one concern, which existing thread a concern overlaps or
 already covers, which remembered finding it matches, and a merged title and
 claim only for groups of two or more. Thread identity, reply targets and
 resolution state come from the collected thread records. Board ids (`F<n>`)
-are minted here, by severity, after the code checks have run (the duplicate
-merge removes candidates).
+are minted here, by severity, after the code checks have run.
 
 Both calls work behind a gateway: the shape is stated in the prompt as well as
 sent as a schema (best-effort), the reply is parsed defensively and validated
@@ -162,7 +161,9 @@ threads are author notes). The follow-up verifier checks each earlier thread
 and review-summary ask against the head and returns one verdict each; it judges
 which summary asks a later review withdrew, since encoding GitHub's review
 states in code kept missing combinations. Code picks the baseline commit,
-skipping the empty COMMENTED reviews that thread replies create.
+skipping the empty COMMENTED reviews that thread replies create. When only
+bodyless reviews exist (inline-only), it takes the one at the head you last
+acted on (per-PR memory), else the oldest, so a later reply never moves it.
 
 Delta-first: on a follow-up the lenses review only the PR files whose content
 differs between the baseline and the head (a tree-to-tree diff, so a rebased

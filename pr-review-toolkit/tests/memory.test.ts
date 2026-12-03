@@ -26,6 +26,8 @@ test('one key per PR, and a stored value read defensively', () => {
   expect(memoryKey({ owner: 'O', repo: 'R', number: 7 })).toBe('pr:o/r#7')
   expect(readMemory({ v: 1, touchedAt: 5, actedHead: 'h', findings: [prior(), { id: 'bad' }] })).toEqual({ v: 1, touchedAt: 5, actedHead: 'h', findings: [prior()] })
   for (const bad of [null, 'x', { v: 2, findings: [] }, { v: 1 }]) expect(readMemory(bad)).toBe(null)
+  // A severity or disposition that is not a string is dropped, even one that stringifies to a valid name.
+  expect(readMemory({ v: 1, findings: [prior({ severity: ['important'] as never }), prior({ disposition: ['dismissed'] as never })] })!.findings).toEqual([])
   expect(quotePrefix('  if x {\n\treturn  \n')).toBe('if x { return')
 })
 
@@ -63,6 +65,11 @@ test('a finding dismissed before stays dismissed while this run only parks it; n
   expect(mem.findings[0]!.disposition).toBe('dismissed')
   expect(mem.actedHead).toBe('old')
   expect(rememberRun(null, boardRun({ dismissed: ['F2'] }), 3).actedHead).toBe(runOf().pr.headSha)
+  // Restored by the person, or quoting other code now: parked.
+  const restored = boardRun({ prior: [prior()], placed: { F1: 'discussionOnly' } })
+  expect(rememberRun({ v: 1, touchedAt: 1, findings: [prior()] }, restored, 2).findings[0]!.disposition).toBe('parked')
+  const requoted = rememberRun({ v: 1, touchedAt: 1, findings: [prior({ quotePrefix: 'other code' })] }, run, 2)
+  expect(requoted.findings[0]!.disposition).toBe('parked')
 })
 
 test('memory keeps the newest findings, parked ones dropped first', () => {

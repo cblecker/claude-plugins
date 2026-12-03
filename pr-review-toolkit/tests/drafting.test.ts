@@ -257,9 +257,11 @@ test('a posted draft that changed since its first version becomes a style exampl
   expect(rewrites(firstDrafts, drafts, ['F1', 'F2'], 7)).toEqual([{ before: 'This is a long and formal draft.', after: 'Too formal; this is shorter.', at: 7 }])
   // Not posted, or not changed: no example.
   expect(rewrites(firstDrafts, drafts, ['F2'], 7)).toEqual([])
-  expect(learnStyle({ v: 1, examples: [] }, { firstDrafts, drafts: firstDrafts, posted: ['F1'] }, 7)).toBe(null)
+  expect(learnStyle({ v: 1, examples: [] }, { firstDrafts, drafts: firstDrafts, posted: ['F1'] }, [], 7)).toBe(null)
+  // A later post of the same run learns only from the ids it added.
+  expect(learnStyle({ v: 1, examples: [] }, { firstDrafts, drafts, posted: ['F1', 'F2'] }, ['F1'], 7)).toBe(null)
   const full = { v: 1 as const, examples: Array.from({ length: STYLE_KEEP }, (_, i) => ({ before: 'b' + i, after: 'a' + i, at: i })) }
-  const learned = learnStyle(full, { firstDrafts, drafts, posted: ['F1'] }, 99)!
+  const learned = learnStyle(full, { firstDrafts, drafts, posted: ['F1'] }, [], 99)!
   expect(learned.examples.length).toBe(STYLE_KEEP)
   expect(learned.examples.at(-1)!.at).toBe(99)
   const block = styleBlock(learned)

@@ -29,8 +29,8 @@ const GIT: Record<string, ProcResult> = {
   'config --get-regexp': fail(''),
   'status --porcelain': ok(''),
   'fetch origin refs/heads/main': ok(''),
-  'merge-base FETCH_HEAD HEAD': ok(MB + '\n'),
-  'rev-list --count HEAD..FETCH_HEAD': ok('2\n'),
+  [`merge-base FETCH_HEAD ${HEAD}`]: ok(MB + '\n'),
+  [`rev-list --count ${HEAD}..FETCH_HEAD`]: ok('2\n'),
   '-c core.quotePath=false diff --name-status': ok('M\ta.go\n'),
   '-c core.quotePath=false diff --numstat': ok('3\t1\ta.go\n'),
   'diff --shortstat': ok(SHORTSTAT),
@@ -204,7 +204,7 @@ test('a base ref with unexpected characters stops before any fetch', async () =>
 test('a failed base fetch quotes git; a failed merge-base suggests unshallowing', async () => {
   expect(await failure(world({ git: { 'fetch origin refs/heads/main': fail("fatal: couldn't find remote ref refs/heads/main", 128) } })))
     .toMatch(/couldn't find remote ref refs\/heads\/main/)
-  expect(await failure(world({ git: { 'merge-base FETCH_HEAD HEAD': fail('fatal: no merge base') } }))).toMatch(/--unshallow/)
+  expect(await failure(world({ git: { [`merge-base FETCH_HEAD ${HEAD}`]: fail('fatal: no merge base') } }))).toMatch(/--unshallow/)
 })
 
 // ---- warnings ----
@@ -325,7 +325,7 @@ test('scaleOf follows the workflow\'s thresholds on files and churn', () => {
 
 // ---- memory and delta-first ----
 
-const DELTA_GIT = { 'cat-file -e': ok(''), '-c core.quotePath=false --literal-pathspecs diff --name-only': ok('a.go\n') }
+const DELTA_GIT = { 'cat-file -e': ok(''), '-c core.quotePath=false --literal-pathspecs diff --name-only': ok('a.go\0') }
 const START = { runId: 'r1', startedAt: 0 }
 async function preparedWith(over: World, opts: Parameters<typeof prepareReview>[3]): Promise<RunState> {
   const out = await prepareReview(world(over).io, null, START, opts)
@@ -366,4 +366,22 @@ test('a memory that cannot be read is a warning on the board, not a failed revie
 test('reviewing the head already reviewed has nothing changed to review', async () => {
   const run = await preparedWith({ git: DELTA_GIT }, { deltaFirst: true, recall: memoryOf({ v: 1, touchedAt: 1, actedHead: HEAD, findings: [] }) })
   expect(run.scope).toEqual({ mode: 'delta', from: HEAD, source: 'memory', files: [], totalFiles: 1 })
+})
+
+test('the head acted on picks which inline-only review is the baseline, for the follow-up and the scope alike', async () => {
+  const MID = 'd'.repeat(40)
+  const mcp = {
+    'pull_request_read:get_review_comments': {
+      review_threads: [{ id: 'T1', comments: [{ body: 'ask', path: 'a.go', line: 3, author: 'me', html_url: 'https://github.com/o/r/pull/1#discussion_r7' }] }],
+      pageInfo: { hasNextPage: false },
+    },
+    'pull_request_read:get_reviews': [
+      { id: 1, state: 'COMMENTED', body: '', user: { login: 'me' }, commit_id: OLD, submitted_at: '2026-01-01T00:00:00Z' },
+      { id: 2, state: 'COMMENTED', body: '', user: { login: 'me' }, commit_id: MID, submitted_at: '2026-01-02T00:00:00Z' },
+    ],
+  }
+  const run = await preparedWith({ git: DELTA_GIT, mcp }, { deltaFirst: true, recall: memoryOf({ v: 1, touchedAt: 1, actedHead: MID, findings: [] }) })
+  expect(run.followUp!.reviewedCommit).toBe(MID)
+  expect(run.followUp!.reviewedAt).toBe('2026-01-02T00:00:00Z')
+  expect(run.scope).toMatchObject({ mode: 'delta', from: MID, source: 'github' })
 })

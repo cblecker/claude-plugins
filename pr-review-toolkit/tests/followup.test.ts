@@ -74,15 +74,20 @@ test('empty COMMENTED reviews from thread replies do not move the baseline', () 
 })
 
 test('an inline-only COMMENTED review is the baseline when the reviewer has threads and nothing more substantive exists', () => {
+  // An inline-only review at ccccccc, then a thread reply at ddddddd.
   const reviews = [
     review({ commitId: 'ccccccc', submittedAt: '2026-01-01T00:00:00Z' }),
     review({ commitId: 'ddddddd', submittedAt: '2026-01-02T00:00:00Z' }),
   ]
   expect(detectFollowUp([], reviews, 'me', 'them')).toBe(null)
   const f = detectFollowUp([thread()], reviews, 'me', 'them')!
-  expect(f.reviewedCommit).toBe('ddddddd')
+  expect(f.reviewedCommit).toBe('ccccccc')
+  expect(f.reviewedAt).toBe('2026-01-01T00:00:00Z')
   expect(f.reviewState).toBe('COMMENTED')
   expect(f.reviewSummaries).toEqual([])
+  // The head the person last acted on picks the matching one.
+  expect(detectFollowUp([thread()], reviews, 'me', 'them', 'ddddddd')!.reviewedCommit).toBe('ddddddd')
+  expect(detectFollowUp([thread()], reviews, 'me', 'them', 'eeeeeee')!.reviewedCommit).toBe('ccccccc')
 })
 
 test('threads without any review leave the baseline empty', () => {
@@ -301,6 +306,8 @@ test('computeDelta is unavailable when git cannot be run', async () => {
 
 test('prPaths reads the head paths from name-status: renames by their new name, deletions gone', () => {
   expect(prPaths('M\ta.go\nR087\told.go\tnew.go\nD\tgone.go\nA\tadded.go\nC100\tsrc.go\tcopy.go\n')).toEqual(['a.go', 'new.go', 'added.go', 'copy.go'])
+  // A C-quoted path is decoded.
+  expect(prPaths('M\t"t\\tab.go"\nR100\told.go\t"q\\"uote.go"\n')).toEqual(['t\tab.go', 'q"uote.go'])
 })
 
 test('deltaFiles: the PR paths whose content differs from the baseline; one fetch for a missing baseline, then null', async () => {
@@ -312,12 +319,12 @@ test('deltaFiles: the PR paths whose content differs from the baseline; one fetc
       calls.push(argv.slice(1).join(' '))
       if (argv[1] === 'cat-file') return { exitCode: has.shift() ? 0 : 1, stdout: '', stderr: '' }
       if (argv[1] === 'fetch') return { exitCode: 0, stdout: '', stderr: '' }
-      return { exitCode: 0, stdout: 'a.go\nnot-in-pr.go\n', stderr: '' }
+      return { exitCode: 0, stdout: 'a.go\0not-in-pr.go\0t\tab.go\0', stderr: '' }
     },
     mcp: async () => ({}), complete: async () => ({ isAnswered: false, text: '' }),
   })
-  expect(await deltaFiles(io([true]), '/w', B, H, ['a.go', 'b.go'])).toEqual(['a.go'])
-  expect(calls.at(-1)).toBe(`-c core.quotePath=false --literal-pathspecs diff --name-only --no-renames ${B} ${H} -- a.go b.go`)
+  expect(await deltaFiles(io([true]), '/w', B, H, ['a.go', 'b.go', 't\tab.go'])).toEqual(['a.go', 't\tab.go'])
+  expect(calls.at(-1)).toBe(`-c core.quotePath=false --literal-pathspecs diff --name-only -z --no-renames ${B} ${H} -- a.go b.go t\tab.go`)
   calls.length = 0
   expect(await deltaFiles(io([false, true]), '/w', B, H, ['a.go'])).toEqual(['a.go'])
   expect(calls).toContain(`fetch origin ${B}`)

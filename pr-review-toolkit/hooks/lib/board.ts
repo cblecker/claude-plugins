@@ -141,7 +141,7 @@ function reviewWarnings(run: RunState, failedReviewers: string[], reviewerIsAuth
   if (run.lensSource === 'all-lenses-fallback') warnings.push('The lens selector returned invalid output, so every lens ran.')
   if (failedReviewers.length) warnings.push(failedReviewers.join(', ') + ' did not complete, so the board is missing that coverage and the review is narrower than the reviewer list suggests.')
   if (run.threadCollectionFailed && !run.threads.length) warnings.push(THREADS_FAILED)
-  if (run.groupingFailed) warnings.push('The grouping step did not complete, so duplicate findings from different lenses are listed separately, overlap with existing threads was not checked, and earlier dismissals were not applied.')
+  if (run.groupingFailed) warnings.push('The grouping step did not complete, so duplicate findings are listed separately, overlap with existing threads was not checked, and earlier dismissals were not applied.')
   if (run.reviewsCollectionFailed && !run.reviews.length) warnings.push(REVIEWS_FAILED)
   if (run.memoryFailed) warnings.push('Earlier runs on this PR could not be read, so earlier dismissals were not applied.')
   if (reviewerIsAuthor) warnings.push('You opened this PR, so your own threads and comments are author notes and follow-up mode is off.')

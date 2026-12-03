@@ -37,7 +37,7 @@ export function readMemory(value: unknown): PrMemory | null {
   const findings = v.findings.filter((f): f is PriorFinding => {
     const x = f as Record<string, unknown>
     return !!x && typeof x.id === 'string' && typeof x.path === 'string' && typeof x.title === 'string' && typeof x.claim === 'string'
-      && SEVERITIES.includes(String(x.severity)) && DISPOSITIONS.includes(String(x.disposition)) && typeof x.headSha === 'string'
+      && typeof x.severity === 'string' && SEVERITIES.includes(x.severity) && typeof x.disposition === 'string' && DISPOSITIONS.includes(x.disposition) && typeof x.headSha === 'string'
   })
   return { v: 1, touchedAt: typeof v.touchedAt === 'number' ? v.touchedAt : 0, ...(typeof v.actedHead === 'string' ? { actedHead: v.actedHead } : {}), findings }
 }
@@ -86,9 +86,12 @@ export function rememberRun(mem: PrMemory | null, run: RunState, now: number): P
     let at = findings.findIndex((f) => f.runId === run.runId && f.groupId === g.id)
     if (at < 0 && g.priorId) at = findings.findIndex((f) => f.id === g.priorId)
     if (at >= 0) {
-      // A finding posted or dismissed before stays so unless this run acted on it again.
-      const keepOld = disposition === 'parked' && (findings[at]!.disposition === 'posted' || findings[at]!.disposition === 'dismissed')
-      findings[at] = { ...entry, id: findings[at]!.id, ...(keepOld ? { disposition: findings[at]!.disposition } : {}) }
+      // A finding posted or dismissed before stays so unless this run acted on it again; a
+      // dismissal also lapses once the person restores the finding or its quote changes.
+      const old = findings[at]!
+      const keepOld = disposition === 'parked' && (old.disposition === 'posted'
+        || (old.disposition === 'dismissed' && !run.placed?.[g.id] && old.quotePrefix === entry.quotePrefix))
+      findings[at] = { ...entry, id: old.id, ...(keepOld ? { disposition: old.disposition } : {}) }
     } else findings.push({ ...entry, id: `m${next++}` })
   }
   let kept = findings

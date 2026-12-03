@@ -67,6 +67,10 @@ test('the verifier\'s verdicts are validated and stored', () => {
   expect(ok.run!.slots.verifier!.deposited).toBe(true)
   expect(applyVerdicts(run, 'ag2', { items: [{ ask: 'a', status: 'done', evidence: 'e' }] }).answer).toMatch(/status must be addressed\|partial\|not_addressed\|unverifiable/)
   expect(applyVerdicts(run, 'ag2', {}).answer).toMatch(/items must be an array/)
+  // A blank or non-string field is missing.
+  const blank = applyVerdicts(run, 'ag2', { items: [{ ask: '  ', status: 'addressed', evidence: 7 }] }).answer
+  expect(blank).toMatch(/items\[0\]\.ask is required/)
+  expect(blank).toMatch(/items\[0\]\.evidence is required/)
 })
 
 // ---- refutations ----

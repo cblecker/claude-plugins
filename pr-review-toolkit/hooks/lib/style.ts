@@ -33,9 +33,10 @@ export function rewrites(first: Draft[] | undefined, final: Draft[], posted: str
   return out
 }
 
-// The style memory after a post: the new pairs, newest last, STYLE_KEEP kept.
-export function learnStyle(mem: StyleMemory, run: Pick<RunState, 'firstDrafts' | 'drafts' | 'posted'>, now: number): StyleMemory | null {
-  const added = rewrites(run.firstDrafts, run.drafts, run.posted, now)
+// The style memory after a post: the new pairs, newest last, STYLE_KEEP kept. Only the
+// ids this post added to postedBefore count, so a retried post learns nothing twice.
+export function learnStyle(mem: StyleMemory, run: Pick<RunState, 'firstDrafts' | 'drafts' | 'posted'>, postedBefore: string[], now: number): StyleMemory | null {
+  const added = rewrites(run.firstDrafts, run.drafts, run.posted.filter((id) => !postedBefore.includes(id)), now)
   return added.length ? { v: 1, examples: [...mem.examples, ...added].slice(-STYLE_KEEP) } : null
 }
 

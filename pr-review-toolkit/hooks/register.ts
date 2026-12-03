@@ -408,12 +408,12 @@ async function style($: EngineInterface): Promise<string> {
 }
 
 // After a post: the drafts the person had reworded before posting become style examples.
-async function learn($: EngineInterface, run: RunState | null) {
+async function learn($: EngineInterface, run: RunState | null, postedBefore: string[]) {
   if (!run) return
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
       const held = await $.store.get(STYLE_KEY, { isVersioned: true })
-      const next = learnStyle(readStyle(held.value), run, await $.clock.now())
+      const next = learnStyle(readStyle(held.value), run, postedBefore, await $.clock.now())
       if (!next) return
       if ((await $.store.set(STYLE_KEY, next, { ifVersion: held.version })).isSet) return
     }
@@ -450,7 +450,7 @@ async function record($: EngineInterface, claimed: RunState, out: PostResult) {
   try {
     let after: RunState | null = null
     await setRun($, (r) => (after = finishPosting(r, claimed, out)))
-    void learn($, after)
+    void learn($, after, claimed.posted)
   } catch (err) {
     debug($, `review posting outcome not recorded: ${message(err)}`)
     try {

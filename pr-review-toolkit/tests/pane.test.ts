@@ -369,7 +369,7 @@ test('posting, done and failed views', () => {
     .toContain('⚠ Posting stopped: GitHub did not confirm the review submission (502); check the PR.')
   const failed = textOf(base({ stage: 'failed', error: 'Grouping failed' }))
   expect(failed).toContain('⚠ Review failed: Grouping failed')
-  expect(failed).toContain('/pr-review-toolkit:review-pr')
+  expect(failed).toContain('Run /review-pr to start a new review.')
 })
 
 test('the posting view says what to do if posting seems stuck', () => {
@@ -387,7 +387,7 @@ test('a cancelled run says it was cancelled, not that it failed', () => {
   const cancelled = textOf(base({ stage: 'failed', error: 'Cancelled' }))
   expect(cancelled).toContain('⚠ Review cancelled.')
   expect(cancelled).not.toContain('Review failed')
-  expect(cancelled).toContain('/pr-review-toolkit:review-pr')
+  expect(cancelled).toContain('Run /review-pr to start a new review.')
 })
 
 // Cancel (Task 16): offered wherever the run can still be abandoned, never while posting,
@@ -538,6 +538,7 @@ test('promote selects the finding, demote and too picky deselect what they move'
   expect(picky.board!.recommendedToPost.map((i) => i.id)).toEqual(['F1'])
   expect(picky.board!.discussionOnly.find((i) => i.id === 'F2')!.routingNote).toBe('Demoted at your request.')
   expect(picky.selected).toEqual(['F1', 'P1'])
+  expect(picky.placed).toMatchObject({ F2: 'discussionOnly' })
   expect(demoteItem(onPreview(), 'F2')!.stage).toBe('preview')
 })
 

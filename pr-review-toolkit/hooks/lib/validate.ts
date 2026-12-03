@@ -59,8 +59,8 @@ export function validateVerdicts(input: any): string[] {
   const errors: string[] = []
   if (!Array.isArray(input?.items)) return ['items must be an array']
   input.items.forEach((v: any, i: number) => {
-    for (const k of ['ask', 'status', 'evidence']) if (v == null || v[k] == null || v[k] === '') errors.push(`items[${i}].${k} is required`)
-    if (v && v.status != null && !STATUSES.includes(v.status)) errors.push(`items[${i}].status must be addressed|partial|not_addressed|unverifiable`)
+    for (const k of ['ask', 'status', 'evidence']) if (!str(v?.[k])) errors.push(`items[${i}].${k} is required`)
+    if (str(v?.status) && !STATUSES.includes(v.status)) errors.push(`items[${i}].status must be addressed|partial|not_addressed|unverifiable`)
   })
   return errors
 }

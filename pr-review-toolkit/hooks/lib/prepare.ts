@@ -102,14 +102,14 @@ export async function prepareReview(io: Io, existing: RunState | null, start: { 
   if (threadRead.failed) warnings.push(threadRead.threads.length ? THREADS_PARTIAL : THREADS_FAILED)
   if (reviewRead.failed) warnings.push(reviewRead.reviews.length ? REVIEWS_PARTIAL : REVIEWS_FAILED)
 
-  const detected = detectFollowUp(threadRead.threads, reviewRead.reviews, reviewerLogin, pr.author)
-  const followUp: FollowUpContext | null = detected
-    ? { ...detected, delta: detected.reviewedCommit ? await computeDelta(io, env.root, detected.reviewedCommit, pr.headSha) : { available: false } }
-    : null
-
   // Memory: earlier findings on this PR, and the head of the last run the person acted in.
   const memory = opts.recall ? await opts.recall(memoryKey(ref)).catch(() => 'failed' as const) : null
   const remembered = memory && memory !== 'failed' ? memory : null
+
+  const detected = detectFollowUp(threadRead.threads, reviewRead.reviews, reviewerLogin, pr.author, remembered?.actedHead)
+  const followUp: FollowUpContext | null = detected
+    ? { ...detected, delta: detected.reviewedCommit ? await computeDelta(io, env.root, detected.reviewedCommit, pr.headSha) : { available: false } }
+    : null
 
   // Delta-first: on a PR reviewed before (on GitHub, else in memory, which also covers the
   // person's own PRs) the finders review only the files that changed since.

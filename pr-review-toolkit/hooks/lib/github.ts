@@ -192,14 +192,15 @@ export function toReview(raw: any): Review {
 // login there is nothing to look for.
 export async function collectReviews(io: Io, ref: PrRef, login: string): Promise<{ reviews: Review[]; failed: boolean }> {
   if (!login) return { reviews: [], failed: false }
+  // A page that fails keeps the pages read before it.
+  const reviews: Review[] = []
   try {
-    const reviews: Review[] = []
     for (let page = 1; page <= 20; page++) {
       const list = await mcpJson(io, 'pull_request_read', { method: 'get_reviews', owner: ref.owner, repo: ref.repo, pullNumber: ref.number, perPage: 100, page })
-      if (!Array.isArray(list)) return { reviews: [], failed: true }
+      if (!Array.isArray(list)) return { reviews, failed: true }
       for (const r of list) { const rv = toReview(r); if (rv.author === login) reviews.push(rv) }
       if (list.length < 100) return { reviews, failed: false }
     }
     return { reviews, failed: true }
-  } catch { return { reviews: [], failed: true } }
+  } catch { return { reviews, failed: true } }
 }

@@ -58,7 +58,7 @@ export async function runGitTool(io: Io, cwd: string, args: unknown): Promise<st
   if (refused) return refused
   const [sub, ...rest] = args as string[]
   // External diff drivers and text conversion run programs a repository's config names.
-  const safety = sub === 'diff' || sub === 'show' || sub === 'log' ? ['--no-ext-diff', '--no-textconv'] : []
+  const safety = sub === 'diff' || sub === 'show' || sub === 'log' ? ['--no-ext-diff', '--no-textconv'] : sub === 'blame' ? ['--no-textconv'] : []
   const r = await io.run(['git', '-c', 'core.quotePath=false', sub!, ...safety, ...rest], { cwd, timeoutMs: 60000 })
   if (r.exitCode !== 0 && !(sub === 'merge-base' && r.exitCode === 1)) return `git ${sub} failed (exit ${r.exitCode}): ${String(r.stderr).trim().slice(0, 2000)}`
   const out = sub === 'merge-base' ? (r.exitCode === 0 ? 'yes: it is an ancestor' : 'no: it is not an ancestor') : String(r.stdout)

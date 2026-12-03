@@ -84,7 +84,8 @@ export function restoreRun(saved: RunState, ctx: { checkoutExists: boolean; head
   const groups = ['board', 'drafting', 'preview'].includes(saved.stage)
     ? saved.groups.map((g) => (g.challenge === 'queued' || g.challenge === 'running' ? { ...g, challenge: g.refutation ? 'done' as const : 'failed' as const } : g))
     : saved.groups
-  let run: RunState = { ...saved, slots, groups }
+  const { readOnly: _stale, ...base } = saved
+  let run: RunState = { ...base, slots, groups }
   let regroup = false
   const readOnly = !ctx.checkoutExists ? 'The checkout this review ran in is gone, so the board is read-only.' : ctx.head !== saved.pr.headSha ? 'The checkout has moved since this review, so the board is read-only.' : undefined
   switch (saved.stage) {

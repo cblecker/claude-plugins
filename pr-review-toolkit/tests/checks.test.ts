@@ -12,6 +12,16 @@ test('a quote at its line, or covering it, is ok', () => {
   expect(quoteCheck(FILE, 3, 'func parse(s string)')).toEqual({ quote: 'ok', line: 3 })
 })
 
+test('blank lines inside a quote match whether or not the file has them', () => {
+  const quote = 'func parse(s string) []string {\n\n\ttoks := split(s)'
+  const spaced = ['package x', '', 'func parse(s string) []string {', '', '\ttoks := split(s)', '}'].join('\n')
+  expect(quoteCheck(spaced, 5, quote)).toEqual({ quote: 'ok', line: 5 })
+  expect(quoteCheck(spaced, 5, 'func parse(s string) []string {\n\ttoks := split(s)')).toEqual({ quote: 'ok', line: 5 })
+  expect(quoteCheck(FILE, 4, quote)).toEqual({ quote: 'ok', line: 4 })
+  // The given line is the blank one inside the quoted span.
+  expect(quoteCheck(spaced, 4, quote)).toEqual({ quote: 'ok', line: 4 })
+})
+
 test('a quote a few lines away, or once anywhere in the file, corrects the line', () => {
   expect(quoteCheck(FILE, 8, 'return toks[:len(toks)-1]')).toEqual({ quote: 'moved', line: 5 })
   expect(quoteCheck(FILE, 2, 'return toks[:len(toks)-1]', 1)).toEqual({ quote: 'moved', line: 5 })
@@ -61,7 +71,7 @@ test('runChecks reads each path once at the head and its hunks over the pinned r
   expect(seen.find((a) => a.includes('diff'))).toContain(`${MB}..${HEAD}`)
 })
 
-test('applyChecks writes results onto the run\'s candidates and merges exact duplicates', () => {
+test('applyChecks writes results onto the run\'s candidates and leaves duplicates to grouping', () => {
   const run = runOf({ candidates: {
     c1: candidate('c1', 'code-reviewer', finding('one', 'important', 'a.go', 8)),
     c2: candidate('c2', 'code-reviewer', finding('dup more severe', 'critical', 'a.go', 5)),
@@ -73,6 +83,7 @@ test('applyChecks writes results onto the run\'s candidates and merges exact dup
     c3: { check: { quote: 'ok', inDiff: true }, line: 5 },
     gone: { check: { quote: 'ok', inDiff: true }, line: 1 },
   })
-  expect(Object.keys(out.candidates)).toEqual(['c2', 'c3'])
+  expect(Object.keys(out.candidates)).toEqual(['c1', 'c2', 'c3'])
+  expect(out.candidates.c1).toMatchObject({ line: 5, check: { quote: 'moved', movedFrom: 8, inDiff: true } })
   expect(out.candidates.c2!.check).toEqual({ quote: 'ok', inDiff: true })
 })

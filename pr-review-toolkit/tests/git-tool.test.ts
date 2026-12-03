@@ -47,7 +47,7 @@ test('runs git in the checkout with external programs off, and caps the output',
   expect(await runGitTool(io('diff text', 0, seen), '/w', ['diff', 'a', 'b'])).toBe('diff text')
   expect(seen[0]).toEqual(['git', '-c', 'core.quotePath=false', 'diff', '--no-ext-diff', '--no-textconv', 'a', 'b'])
   expect(await runGitTool(io('', 0, seen), '/w', ['blame', 'f'])).toBe('(no output)')
-  expect(seen[1]).toEqual(['git', '-c', 'core.quotePath=false', 'blame', 'f'])
+  expect(seen[1]).toEqual(['git', '-c', 'core.quotePath=false', 'blame', '--no-textconv', 'f'])
   const long = await runGitTool(io('x'.repeat(GIT_OUTPUT_MAX + 5)), '/w', ['log'])
   expect(long.endsWith(`[output cut at ${GIT_OUTPUT_MAX} characters; narrow the range or the paths]`)).toBe(true)
 })

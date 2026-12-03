@@ -262,6 +262,14 @@ test('collectReviews pages by number, keeps only the exact login, and stops at t
   expect(calls[0]!.args).toEqual({ method: 'get_reviews', owner: 'o', repo: 'r', pullNumber: 1, perPage: 100, page: 1 })
 })
 
+test('collectReviews keeps the pages read before one that fails', async () => {
+  const page1 = Array.from({ length: 100 }, (_, i) => reviewItem(i === 0 ? 'me' : 'other', i + 1))
+  const io = ioWith({ mcp: async (_tool, args) => { if (args.page === 2) throw new Error('boom'); return textResult(page1) } })
+  const out = await collectReviews(io, ref, 'me')
+  expect(out.failed).toBe(true)
+  expect(out.reviews.map((r) => r.commitId)).toEqual(['sha1'])
+})
+
 test('collectReviews makes no call without a login', async () => {
   expect(await collectReviews(ioWith({}), ref, '')).toEqual({ reviews: [], failed: false })
 })
@@ -524,8 +532,8 @@ test('pinRange fetches the base, pins the range, and measures base movement', as
       calls.push({ argv, opts })
       const key = argv.slice(1).join(' ')
       if (key === 'fetch origin refs/heads/release/1.2') return ok('')
-      if (key === 'merge-base FETCH_HEAD HEAD') return ok('mb111\n')
-      if (key === 'rev-list --count HEAD..FETCH_HEAD') return ok('3\n')
+      if (key === 'merge-base FETCH_HEAD head1') return ok('mb111\n')
+      if (key === 'rev-list --count head1..FETCH_HEAD') return ok('3\n')
       if (key === '-c core.quotePath=false diff --name-status mb111..head1') return ok('M\ta.go\n')
       if (key === '-c core.quotePath=false diff --numstat mb111..head1') return ok('1\t0\ta.go\n')
       if (key === 'diff --shortstat mb111..head1') return ok(' 1 file changed, 1 insertion(+)\n')

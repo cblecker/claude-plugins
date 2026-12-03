@@ -47,11 +47,11 @@ export async function pinRange(io: Io, root: string, baseRef: string, head: stri
   await git(io, ['fetch', 'origin', `refs/heads/${baseRef}`], root)
   let mergeBase: string
   try {
-    mergeBase = (await git(io, ['merge-base', 'FETCH_HEAD', 'HEAD'], root)).trim()
+    mergeBase = (await git(io, ['merge-base', 'FETCH_HEAD', head], root)).trim()
   } catch (e) {
     throw new Error(`${e instanceof Error ? e.message : String(e)} (the checkout may be shallow; try \`git fetch --unshallow origin\`)`)
   }
-  const baseAheadCount = Number((await git(io, ['rev-list', '--count', 'HEAD..FETCH_HEAD'], root)).trim()) || 0
+  const baseAheadCount = Number((await git(io, ['rev-list', '--count', `${head}..FETCH_HEAD`], root)).trim()) || 0
   const range = `${mergeBase}..${head}`
   const diff = {
     nameStatus: await git(io, ['-c', 'core.quotePath=false', 'diff', '--name-status', range], root),

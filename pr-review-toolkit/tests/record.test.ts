@@ -61,6 +61,8 @@ test('a checkout that is gone or has moved makes the restored board read-only', 
   const moved = restoreRun(runOf({ stage: 'preview', plan }), { checkoutExists: true, head: 'f'.repeat(40) }).run
   expect(moved).toMatchObject({ stage: 'board', readOnly: 'The checkout has moved since this review, so the board is read-only.' })
   expect('plan' in moved).toBe(false)
+  // A read-only flag saved from before is dropped once the checkout matches again.
+  expect(restoreRun(runOf({ stage: 'board', readOnly: 'old' }), at).run.readOnly).toBeUndefined()
   // Read-only, a run still finding cannot group.
   expect(restoreRun(runOf({ slots: { a: slot({ deposited: true, status: 'done' }) } }), { checkoutExists: false, head: null }).run.stage).toBe('failed')
 })
