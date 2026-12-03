@@ -66,14 +66,21 @@ jobs:
   conclusion:
     name: Test Plugins Conclusion
     needs:
+      - setup
       - test-plugins
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Check results
         env:
+          SETUP_RESULT: ${{ needs.setup.result }}
           PLUGINS_RESULT: ${{ needs.test-plugins.result }}
         run: |
+          # A skipped test job passes only for an empty matrix, so setup must succeed.
+          if [[ "$SETUP_RESULT" != "success" ]]; then
+            printf '::error ::setup job %s.\n' "$SETUP_RESULT"
+            exit 1
+          fi
           printf '::notice ::job status: %s\n' "$PLUGINS_RESULT"
           if [[ "$PLUGINS_RESULT" = "failure" ]] || [[ "$PLUGINS_RESULT" = "cancelled" ]]; then
             printf '::error ::a test job %s.\n' "$PLUGINS_RESULT"

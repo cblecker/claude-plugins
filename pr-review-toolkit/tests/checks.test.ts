@@ -20,6 +20,14 @@ test('blank lines inside a quote match whether or not the file has them', () => 
   expect(quoteCheck(FILE, 4, quote)).toEqual({ quote: 'ok', line: 4 })
   // The given line is the blank one inside the quoted span.
   expect(quoteCheck(spaced, 4, quote)).toEqual({ quote: 'ok', line: 4 })
+  // More blank lines across the span than the window, given its last line, unique or not.
+  const wide = ['func f() {', '', '', '', '', '', '', '\treturn g()', '}'].join('\n')
+  expect(quoteCheck(wide, 8, 'func f() {\n\treturn g()')).toEqual({ quote: 'ok', line: 8 })
+  expect(quoteCheck(wide + '\n' + wide, 8, 'func f() {\n\treturn g()')).toEqual({ quote: 'ok', line: 8 })
+})
+
+test('a line past any file ends the scan', () => {
+  expect(quoteCheck(FILE, 1e20, 'return toks[:len(toks)-1]')).toEqual({ quote: 'moved', line: 5 })
 })
 
 test('a quote a few lines away, or once anywhere in the file, corrects the line', () => {

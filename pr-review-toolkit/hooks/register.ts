@@ -160,11 +160,13 @@ async function remember($: EngineInterface, run: RunState) {
 }
 
 // Memory follows what the person does on the board: it is written when the board is
-// reached, and when a dismissal, a post or a verdict changes it.
+// reached, and when a dismissal, a post or a verdict changes it, one write at a time in
+// order (the version check cannot tell an older state from a newer one).
+let memoryWrites: Promise<unknown> = Promise.resolve()
 function afterWrite($: EngineInterface, before: RunState | null, after: RunState | null) {
   if (!after?.board) return
   if (before && before.runId === after.runId && before.board === after.board && before.dismissed === after.dismissed && before.posted === after.posted) return
-  void remember($, after)
+  memoryWrites = memoryWrites.then(() => remember($, after))
 }
 
 // PR memories untouched for long are dropped, once per session start.

@@ -39,8 +39,12 @@ export function quoteCheck(fileText: FileRead, line: number, quote: string, wind
   if (!q.length) return { quote: 'missing', line }
   const file = fileText.split('\n')
   const at = line - 1
-  // Covers the line: a start at or before it (blank lines may lengthen the span) and an end at or after it.
-  for (let s = at - q.length + 1 - window; s <= at; s++) if (s >= 0 && matchesAt(file, s, q) >= at) return { quote: 'ok', line }
+  // Covers the line: a start at or before it and an end at or after it. A covering span
+  // holds only quote lines and blanks, so the start is within q.length non-blank lines back.
+  for (let s = Math.min(at, file.length - 1), seen = 0; s >= 0; s--) {
+    if (file[s]!.trim() !== '' && ++seen > q.length) break
+    if (matchesAt(file, s, q) >= at) return { quote: 'ok', line }
+  }
   let best: number | null = null
   for (let d = 1; d <= window && best === null; d++) {
     for (const s of [at - d - q.length + 1, at + d]) if (best === null && matchesAt(file, s, q) !== -1) best = s
