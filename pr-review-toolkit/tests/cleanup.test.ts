@@ -73,7 +73,7 @@ test('session.end stops the run\'s agents, resets the run and passes the end on;
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await $.command.run(REVIEW)
   await clock.settle()
-  expect(await ui.find({ type: 'Text', text: /^Analyzing: / })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Running 8 lenses…/ })).toBeDefined()
   // No model answers the selector, so every lens runs, eight at once.
   expect(w.spawns.length).toBe(8)
   expect(await $.session.end({ reason: 'clear', ...END })).toEqual({ sessionId: 's1' })
@@ -93,7 +93,7 @@ test('cancel while the review is being made fails the run and stops its agents; 
   // A reload (session.start again) leaves the run running.
   await $.session.start(START)
   await clock.settle()
-  expect(await ui.find({ type: 'Text', text: /^Analyzing: / })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Running 8 lenses…/ })).toBeDefined()
   await ui.press({ key: 'cancel' })
   await clock.settle()
   expect(await ui.find({ type: 'Text', text: '⚠ Review cancelled.' })).toBeDefined()

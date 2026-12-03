@@ -43,7 +43,7 @@ test('a review goes from /review-pr to posted through the pane, with its own age
   expect(w.spawns[0]!.name).toMatch(/^prt-r[0-9a-z]+-lens-code-reviewer$/)
   expect(w.spawns[0]!.prompt).toContain('## The change')
   expect(w.spawns[0]!.cwd).toBe('/w')
-  expect(await shows(/^Running 1 lens…$/)).toBe(true)
+  expect(await shows(/^Running 1 lens… 0 of 1$/)).toBe(true)
   const lens = w.agent('lens-code-reviewer')
   // Its row opens its transcript.
   await ui.press({ key: `view-${lens}` })
@@ -68,7 +68,7 @@ test('a review goes from /review-pr to posted through the pane, with its own age
   const refuter = w.agent('refuter-1')
   expect(w.spawns[1]!.prompt).toContain('"id":"F1"')
   expect(w.spawns[1]!.prompt).not.toContain('Clear names')
-  expect(await shows(/^Challenging the findings…$/)).toBe(true)
+  expect(await shows(/^Challenging the findings… 0 of 2$/)).toBe(true)
 
   // F1 survives; F2 is refuted with a counter-quote that is in the code.
   const verdicts = await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_refutation', agentId: refuter, verdicts: [
@@ -86,7 +86,8 @@ test('a review goes from /review-pr to posted through the pane, with its own age
   expect(await shows("Refuted: the refuter's counter-quote is in the code.")).toBe(true)
   expect(await ui.find({ key: 'restore-F2' })).toBeDefined()
   expect(await shows('• Clear names')).toBe(true)
-  // A link in a finding is not opened.
+  // A link in an opened finding's details is not opened.
+  await ui.press({ key: 'more-F1' })
   await ui.press({ key: 'details-F1', link: { href: LINK } })
   expect(w.toasts.at(-1)).toBe(`PR review: links in review text are not opened from the pane (${LINK})`)
   // The main model reads one finding in full.
@@ -163,7 +164,7 @@ test('an agent that ends with no turn.complete is settled by the tick, and the r
   await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_findings', agentId: lens, findings: [] } as Parameters<typeof $.tool.call>[0])
   // The agent ends, but its turn.complete never arrives: the next tick reads the list.
   w.ended[lens] = 'completed'
-  expect(await ui.find({ type: 'Text', text: /^Running 1 lens…$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Running 1 lens… 0 of 1$/ })).toBeDefined()
   await clock.advance(30000)
   expect(await ui.find({ type: 'Text', text: /^Nothing is recommended\./ })).toBeDefined()
   await ui.unmount()
@@ -198,7 +199,7 @@ test('skip challenges stops the refuter and routes the board unchallenged', asyn
   // Not challenged: the critical stays recommended with a flag; the important waits in Other.
   expect(await ui.find({ type: 'Text', text: /^Recommended to post \(1\) / })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '⚠ not challenged' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'F2 b.go:4 — Error is swallowed' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Error is swallowed' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'Not challenged.' })).toBeDefined()
   // A late deposit from the stopped refuter changes nothing.
   const late = await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_refutation', agentId: refuter, verdicts: [{ id: 'F1', verdict: 'survived', reasoning: 'r', severity: 'critical', introducedByPr: 'yes' }, { id: 'F2', verdict: 'survived', reasoning: 'r', severity: 'important', introducedByPr: 'yes' }] } as Parameters<typeof $.tool.call>[0])
@@ -210,7 +211,8 @@ test('Challenge on a board item runs a refuter for it and moves the item by its 
   const { clock, w, ui } = await toChallenging($, on)
   await ui.press({ key: 'skip-challenges' })
   await clock.settle()
-  expect(await ui.find({ key: 'challenge-F2' })).toBeDefined()
+  // The challenge control is on the opened finding.
+  await ui.press({ key: 'more-F2' })
   await ui.press({ key: 'challenge-F2' })
   await clock.settle()
   expect(w.spawns.length).toBe(3)
@@ -258,6 +260,7 @@ test('a dismissed finding stays dismissed on the next run; a follow-up with noth
   await clock.settle()
   await review()
   expect(await ui.find({ type: 'Text', text: /^Recommended to post \(1\) / })).toBeDefined()
+  await ui.press({ key: 'more-F1' })
   await ui.press({ key: 'dismiss-F1' })
   await clock.settle()
 

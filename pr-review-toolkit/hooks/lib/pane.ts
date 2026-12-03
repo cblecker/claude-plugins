@@ -1,5 +1,5 @@
 import type { Elements, RenderElement, RenderNode, RenderSurface } from 'claude-code'
-import type { Board, BoardItem, Draft, FollowUpItem, PlannedLineComment, PlannedReply, ReviewEvent, RunState, Slot, VerdictStatus } from './types'
+import type { Board, BoardItem, Draft, FollowUpItem, PlannedLineComment, PlannedReply, ReviewEvent, RunState, Severity, Slot, VerdictStatus } from './types'
 import { demote, dismiss, findItem, promote, restore, tooPicky } from './board'
 import { CANCELLED } from './cleanup'
 import { replyTarget, rulesBlock, selectedItem } from './drafting'
@@ -17,13 +17,21 @@ import { clean } from './text'
 
 // ---- the element spec ----
 
-export type TextStyle = { bold?: true; dimColor?: true; italic?: true }
+// Colours are theme keys, so they follow the person's theme.
+export type Tone = 'error' | 'warning' | 'success'
+type Flow = { wrap?: 'truncate-end' | 'truncate-start'; maxLines?: number }
+export type TextStyle = { bold?: true; dimColor?: true; italic?: true; color?: Tone } & Flow
+// One run of a Line, in its own style.
+export type Span = { text: string; bold?: true; dimColor?: true; color?: Tone }
 export type ViewNode =
-  | { type: 'Box'; props: { flexDirection: 'row' | 'column'; gap?: number; paddingLeft?: number; marginTop?: number; flexWrap?: 'wrap' }; children: ViewNode[] }
+  | { type: 'Box'; props: { flexDirection: 'row' | 'column'; gap?: number; paddingLeft?: number; marginTop?: number; flexWrap?: 'wrap'; width?: number; flexShrink?: number }; children: ViewNode[] }
   | { type: 'Text'; props: TextStyle; text: string }
+  // One Text of several styles: its spans are all it holds.
+  | { type: 'Line'; props: Flow; spans: Span[] }
   | { type: 'Markdown'; props: { key?: string; text: string } }
   | { type: 'Button'; props: { key: string; label: string; hotkey?: string; plain?: true; dimColor?: true; variant?: 'primary' } }
   | { type: 'Input'; props: { key: string; label: string; placeholder?: string; submitLabel?: string } }
+  | { type: 'Progress'; props: { label: string; value?: number; max?: number; valueText?: string } }
 export type ViewOptions = { columns?: number; focused?: boolean; now?: number }
 
 export const PANE_ID = 'pr-review'
@@ -69,8 +77,17 @@ const column = (children: (ViewNode | null)[], props: Partial<Extract<ViewNode, 
 const row = (children: (ViewNode | null)[], props: Partial<Extract<ViewNode, { type: 'Box' }>['props']> = {}): ViewNode =>
   ({ type: 'Box', props: { flexDirection: 'row', gap: 1, ...props }, children: children.filter((c): c is ViewNode => c !== null) })
 const text = (value: string, style: TextStyle = {}): ViewNode => ({ type: 'Text', props: style, text: clean(value) })
-const dim = (value: string): ViewNode => text(value, { dimColor: true })
-const warn = (value: string): ViewNode => text('⚠ ' + oneLine(value))
+const dim = (value: string, flow: Flow = {}): ViewNode => text(value, { dimColor: true, ...flow })
+const warn = (value: string): ViewNode => text('⚠ ' + oneLine(value), { color: 'warning' })
+// What stopped the run or a post.
+const fail = (value: string): ViewNode => text('⚠ ' + oneLine(value), { color: 'error' })
+const span = (value: string, style: Omit<Span, 'text'> = {}): Span => ({ text: oneLine(value), ...style })
+// The spans on one line, `sep` between them.
+const line = (spans: (Span | null)[], sep = ' ', props: Flow = {}): ViewNode =>
+  ({ type: 'Line', props, spans: spans.filter((s): s is Span => s !== null).flatMap((s, i) => (i ? [{ text: sep }, s] : [s])) })
+// A row's child that keeps its width when the row is too narrow, so only the last one is cut.
+const fixed = (node: ViewNode, width?: number): ViewNode =>
+  ({ type: 'Box', props: { flexDirection: 'row', flexShrink: 0, ...(width ? { width } : {}) }, children: [node] })
 // Markdown carries the review's own text, so it is keyed: a click on one of its links is
 // the pane's to handle (see drawView), and never opens the link.
 const markdown = (key: string, value: string): ViewNode => ({ type: 'Markdown', props: { key, text: clip(clean(value)) } })
@@ -95,9 +112,11 @@ export function viewText(node: ViewNode): string {
   switch (node.type) {
     case 'Box': return node.children.map(viewText).filter(Boolean).join('\n')
     case 'Text': return node.text
+    case 'Line': return node.spans.map((s) => s.text).join('')
     case 'Markdown': return node.props.text
     case 'Button': return node.props.label
     case 'Input': return node.props.label
+    case 'Progress': return [node.props.label, node.props.valueText].filter(Boolean).join(' ')
   }
 }
 // The view's Buttons and Inputs, by key.
@@ -127,6 +146,8 @@ export function drawView(E: Elements[RenderSurface], node: ViewNode, on: ViewHan
     switch (n.type) {
       case 'Box': return E.Box({ ...n.props, children: n.children.map(draw).filter((c): c is RenderNode => c !== null) })
       case 'Text': { const parts = textChunks(n.text); return E.Text({ ...n.props, children: parts.length === 1 ? parts[0] : parts }) }
+      case 'Line': return E.Text({ ...n.props, children: n.spans.map(({ text: value, ...style }) => (Object.keys(style).length ? E.Text({ ...style, children: value }) : value)) })
+      case 'Progress': return E.Progress(n.props)
       case 'Markdown': {
         const key = n.props.key
         return key ? E.Markdown({ ...n.props, key, onLinkPress: (link) => { void on.link(key, link.href) } }) : E.Markdown(n.props)
@@ -158,11 +179,19 @@ function rule(title: string, columns: number): ViewNode {
   return text(`${title} ${'─'.repeat(fill)}`, { bold: true })
 }
 
+// One line: the handle leads, so a narrow pane cuts the title.
 function heading(run: RunState): ViewNode {
-  return text(`${run.handle} — ${oneLine(run.pr.title)}`, { bold: true })
+  return text(`${run.handle} — ${oneLine(run.pr.title)}`, { bold: true, wrap: 'truncate-end' })
 }
 
-const GLYPH: Record<VerdictStatus, string> = { addressed: '✅', partial: '⚠️', not_addressed: '❌', unverifiable: '❓' }
+const SEVERITY_STYLE: Record<Severity, Omit<Span, 'text'>> = { critical: { color: 'error', bold: true }, important: { color: 'warning' }, suggestion: { dimColor: true } }
+const severitySpan = (severity: Severity): Span => span(severity.toUpperCase(), SEVERITY_STYLE[severity] ?? {})
+
+// A follow-up verdict: a one-cell glyph and the word, in its colour.
+const FOLLOW_UP: Record<VerdictStatus, Span> = {
+  addressed: { text: '✓ addressed', color: 'success' }, partial: { text: '◐ partial', color: 'warning' },
+  not_addressed: { text: '✗ not addressed', color: 'error' }, unverifiable: { text: '? unverifiable', dimColor: true },
+}
 
 // The overlap tag (pre-3.0 board.md §3): which existing thread a finding adds to, and
 // whether it can post as a reply there.
@@ -185,32 +214,37 @@ export const VERDICT_WORDS: Record<NonNullable<BoardItem['verdict']>, string> = 
   survived: 'survived a challenge', narrowed: 'narrowed by a challenge', refuted: 'refuted', contested: 'contested',
   unverifiable: 'unverifiable', failed: 'challenge failed', 'not-challenged': 'not challenged', unanchored: 'quote not found',
 }
+// A verdict in its colour: one that stood is marked, one that leaves the finding in doubt warns.
+const DOUBT: readonly string[] = ['contested', 'unverifiable', 'failed', 'unanchored']
+const verdictSpan = (verdict: NonNullable<BoardItem['verdict']>): Span =>
+  verdict === 'survived' ? span('✓ ' + VERDICT_WORDS[verdict], { color: 'success' })
+    : span(VERDICT_WORDS[verdict], DOUBT.includes(verdict) ? { color: 'warning' } : { dimColor: true })
 
-
-// A fenced block for quoted code, its fence longer than any backtick run inside.
-function fence(code: string): string {
+// A fenced block for quoted code, its fence longer than any backtick run inside, its
+// language the path's extension so the quote is highlighted.
+function fence(code: string, path = ''): string {
   const longest = Math.max(2, ...(code.match(/`+/g) ?? []).map((r) => r.length))
   const f = '`'.repeat(longest + 1)
-  return `${f}\n${code}\n${f}`
+  const language = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? ''
+  return `${f}${language}\n${code}\n${f}`
 }
 
 // The finding beside what the challenge found: the claim and its failure scenario, then the
 // refuter's reasoning and counter-quote.
 export function details(item: BoardItem): string {
   const parts: string[] = []
-  if (item.quote) parts.push(fence(clean(item.quote)))
+  if (item.quote) parts.push(fence(clean(item.quote), item.location?.path))
   if (item.claim) parts.push(`**Claim:** ${clean(item.claim)}`)
   if (item.failureScenario) parts.push(`**When it bites:** ${clean(item.failureScenario)}`)
   if (item.wrongIf) parts.push(`**Wrong if:** ${clean(item.wrongIf)}`)
   const r = item.refutation
   if (r) {
     parts.push(`**Challenge (${VERDICT_WORDS[r.verdict]}):** ${clean(r.reasoning)}`)
-    if (r.counterQuote) parts.push(`**Counter-quote** at ${where(clean(r.counterQuote.path), r.counterQuote.line)}${r.counterCheck === 'ok' || r.counterCheck === 'moved' ? '' : ' (not found in the code)'}:\n${fence(clean(r.counterQuote.quote))}`)
+    if (r.counterQuote) parts.push(`**Counter-quote** at ${where(clean(r.counterQuote.path), r.counterQuote.line)}${r.counterCheck === 'ok' || r.counterCheck === 'moved' ? '' : ' (not found in the code)'}:\n${fence(clean(r.counterQuote.quote), r.counterQuote.path)}`)
   }
   if (item.suggestedFix) parts.push(`**Suggested fix:** ${clean(item.suggestedFix)}`)
   return parts.join('\n\n')
 }
-
 
 const flagLine = (item: BoardItem): ViewNode | null => (item.flags?.length ? warn(item.flags.join('; ')) : null)
 
@@ -219,9 +253,14 @@ const askInput = (id: string): ViewNode => input(`ask-${id}`, `Ask Claude about 
 
 // The control at the start of an item's row: its selection box, or a posted mark.
 function selectBox(run: RunState, id: string): ViewNode {
-  if (isPosted(run, id)) return text('✓ posted', { dimColor: true })
+  if (isPosted(run, id)) return text('✓ posted', { color: 'success' })
   return button(`sel-${id}`, run.selected.includes(id) ? '[x]' : '[ ]', { plain: true })
 }
+
+// Whether an item's details are shown: hidden until the person opens them.
+const shown = (run: RunState, id: string): boolean => !!run.toggled?.includes(id)
+// The control that opens and closes an item, labelled with its id.
+const toggle = (run: RunState, id: string): ViewNode => button(`more-${id}`, `${shown(run, id) ? '▾' : '▸'} ${id}`, { plain: true })
 
 // ---- follow-up and approval caveats ----
 
@@ -284,74 +323,109 @@ function slotState(s: Slot): string {
   }
 }
 
-// One row per agent, with a control that opens its transcript once it has started.
-function agentRows(run: RunState): ViewNode[] {
-  return Object.values(run.slots).map((s) => row([
-    s.agentId ? button(`view-${s.agentId}`, 'view', { dimColor: true }) : null,
-    text(`${slotLabel(s)} — ${slotState(s)}`, s.status === 'running' || s.status === 'failed' || s.status === 'lost' ? {} : { dimColor: true }),
-  ], { gap: 1 }))
+const SLOT_MARK: Record<Slot['status'], { glyph: string; style: TextStyle }> = {
+  queued: { glyph: '○', style: { dimColor: true } }, starting: { glyph: '○', style: { dimColor: true } }, running: { glyph: '●', style: {} },
+  done: { glyph: '✓', style: { dimColor: true } }, failed: { glyph: '✗', style: { color: 'error' } }, lost: { glyph: '?', style: { color: 'warning' } },
+}
+
+// One row per agent: its state's mark, its name in a column as wide as the longest (a
+// third of the pane at most), its state, and a control that opens its transcript once it
+// has started.
+function agentRows(run: RunState, columns: number): ViewNode[] {
+  const slots = Object.values(run.slots)
+  const width = Math.min(Math.max(...slots.map((s) => slotLabel(s).length)), Math.max(12, Math.floor(columns / 3)))
+  return slots.map((s) => {
+    const { glyph, style } = SLOT_MARK[s.status] ?? SLOT_MARK.queued
+    return row([
+      fixed(text(glyph, style)),
+      fixed(text(slotLabel(s), { ...style, wrap: 'truncate-end' }), width),
+      text(slotState(s), style),
+      s.agentId ? fixed(button(`view-${s.agentId}`, 'view', { dimColor: true })) : null,
+    ])
+  })
 }
 
 const CHECK_TAG: Record<string, string> = { moved: ' (line corrected)', missing: ' (quote not found)', unread: '' }
 
-// The candidates as they land, before grouping: id, place, severity, title, lens.
+// The candidates as they land, before grouping, one line each: id, severity, place, title, lens.
 function candidateRows(run: RunState): ViewNode[] {
-  return orderedCandidates(run).map((c) => text(`${c.id} ${where(c.path, c.line)} [${c.severity}] ${oneLine(c.title, 200)} — ${c.lens}${c.check ? CHECK_TAG[c.check.quote] ?? '' : ''}`))
+  return orderedCandidates(run).map((c) => line([
+    span(c.id), severitySpan(c.severity), span(where(c.path, c.line)), span(oneLine(c.title, 200)),
+    span(`— ${c.lens}${c.check ? CHECK_TAG[c.check.quote] ?? '' : ''}`, { dimColor: true }),
+  ], ' ', { wrap: 'truncate-end' }))
 }
+
+// Whether a refuter is working on a group, or is about to.
+const inFlight = (g: RunState['groups'][number] | undefined): boolean => !!g && (g.challenge === 'queued' || g.challenge === 'running')
 
 // The groups while they are challenged: each one's state, or its verdict once it has one.
 function challengeRows(run: RunState): ViewNode[] {
   return run.groups.map((g) => {
     const lead = run.candidates[g.members[0]!]
-    const state = g.refutation ? VERDICT_WORDS[g.refutation.verdict] : g.challenge === 'queued' ? 'waiting for a refuter' : g.challenge === 'running' ? 'being challenged…' : g.challenge === 'failed' ? 'challenge failed' : 'not challenged'
-    return text(`${g.id} ${oneLine(g.title || lead?.title || '', 200)} — ${state}`, g.refutation || g.challenge === 'running' ? {} : { dimColor: true })
+    const state = g.refutation ? verdictSpan(g.refutation.verdict)
+      : g.challenge === 'running' ? span('being challenged…')
+        : span(g.challenge === 'queued' ? 'waiting for a refuter' : g.challenge === 'failed' ? 'challenge failed' : 'not challenged', g.challenge === 'failed' ? { color: 'warning' } : { dimColor: true })
+    return line([span(`${g.id} ${oneLine(g.title || lead?.title || '', 200)} —`, inFlight(g) || g.refutation ? {} : { dimColor: true }), state])
   })
+}
+
+// What the stage is doing, as a bar: agents settled of those the stage runs, or no figure
+// where the stage is one step.
+function stageProgress(run: RunState): ViewNode {
+  const settled = (s: Slot): boolean => s.status === 'done' || s.status === 'failed' || s.status === 'lost'
+  const bar = (label: string, done: number, total: number): ViewNode =>
+    ({ type: 'Progress', props: total ? { label, value: done, max: total, valueText: `${done} of ${total}` } : { label } })
+  if (run.stage === 'preparing') return bar('Preparing the review…', 0, 0)
+  if (run.stage === 'selecting') return bar('Choosing lenses…', 0, 0)
+  if (run.stage === 'grouping') return bar('Grouping the findings…', 0, 0)
+  if (run.stage === 'challenging') {
+    const challenged = run.groups.filter((g) => g.challenge !== 'none')
+    return bar('Challenging the findings…', challenged.filter((g) => !inFlight(g)).length, challenged.length)
+  }
+  const finders = Object.values(run.slots).filter((s) => s.role !== 'refuter')
+  return bar(`Running ${plural(run.lenses.length, 'lens', 'lenses')}${run.followUp ? ' and the follow-up verifier' : ''}…`, finders.filter(settled).length, finders.length)
 }
 
 function progressView(run: RunState, now: number, columns: number): ViewNode {
   const names = run.lenses.map((l) => l.name)
-  let status: string
-  if (run.stage === 'preparing') status = 'Preparing the review…'
-  else if (run.stage === 'selecting') status = 'Choosing lenses…'
-  else if (run.stage === 'grouping') status = 'Grouping the findings…'
-  else if (run.stage === 'challenging') status = 'Challenging the findings…'
-  else status = `Running ${plural(names.length, 'lens', 'lenses')}${run.followUp ? ' and the follow-up verifier' : ''}…`
   const followUp = run.followUp
   const candidates = candidateRows(run)
+  const hasSlots = Object.keys(run.slots).length > 0
   return column([
     heading(run),
-    ...run.warnings.map(warn),
-    run.lensSource === 'all-lenses-fallback' && run.stage !== 'selecting' && names.length ? warn('The lens selector returned invalid output, so every lens runs.') : null,
     followUp ? dim(followUp.reviewedCommit
       ? `Follow-up review: you reviewed ${followUp.reviewedCommit.slice(0, 7)} on ${followUp.reviewedAt.slice(0, 10)} (${followUp.reviewState}).`
       : `Follow-up review of your ${plural(followUp.threads.length, 'thread', 'threads')}.`) : null,
     run.scope.mode === 'delta' ? dim(`Reviewing ${run.scope.files.length} of ${run.scope.totalFiles} changed files, since ${run.scope.from.slice(0, 7)}.`) : null,
-    names.length ? text(`Analyzing: ${names.join(', ')}`) : null,
-    text(status, { dimColor: true }),
-    row([run.stage === 'challenging' ? deliberate('skip-challenges', 'Skip challenges') : null, cancelButton()], { marginTop: 1, gap: 2 }),
-    Object.keys(run.slots).length ? column([rule('Agents', columns), ...agentRows(run)], { marginTop: 1 }) : null,
+    stageProgress(run),
+    // The agent rows name the lenses once there are any.
+    names.length && !hasSlots ? dim(`Lenses: ${names.join(', ')}`) : null,
+    footer(run, now),
+    row([run.stage === 'challenging' ? deliberate('skip-challenges', 'Skip challenges') : null, cancelButton()], { gap: 2, flexWrap: 'wrap' }),
+    ...run.warnings.map(warn),
+    run.lensSource === 'all-lenses-fallback' && run.stage !== 'selecting' && names.length ? warn('The lens selector returned invalid output, so every lens runs.') : null,
+    hasSlots ? column([rule('Agents', columns), ...agentRows(run, columns)], { marginTop: 1 }) : null,
     run.groups.length ? column([rule(`Findings (${run.groups.length})`, columns), ...challengeRows(run)], { marginTop: 1 })
       : candidates.length ? column([rule(`Candidates (${candidates.length})`, columns), ...candidates], { marginTop: 1 }) : null,
-    column([footer(run, now)], { marginTop: 1 }),
   ])
 }
 
-// An item's challenge control on the board: its state while a refuter works on it, else a
-// button that asks one to (again, once it has a verdict).
+// The button that asks a refuter to challenge an item on the board (again, once it has a
+// verdict); none while one is at work on it.
 function challengeControl(run: RunState, item: BoardItem): ViewNode | null {
-  if (run.stage !== 'board' || run.readOnly || isPosted(run, item.id)) return null
-  const g = run.groups.find((x) => x.id === item.id)
-  if (g && (g.challenge === 'queued' || g.challenge === 'running')) return dim('being challenged…')
+  if (run.stage !== 'board' || run.readOnly || isPosted(run, item.id) || inFlight(run.groups.find((g) => g.id === item.id))) return null
   return button(`challenge-${item.id}`, item.refutation ? 'challenge again' : 'challenge', { dimColor: true })
 }
 
-function mergeSignals(run: RunState): ViewNode[] {
+// What GitHub says of merging this PR: a conflict warns above the findings, the rest is
+// a note with the run's details.
+const mergeConflict = (run: RunState): ViewNode | null =>
+  run.pr.mergeableState === 'dirty' ? warn(`This PR has merge conflicts with ${run.pr.baseRef}.`) : null
+function mergeNotes(run: RunState): ViewNode[] {
   const out: ViewNode[] = []
-  const base = run.pr.baseRef
   const state = run.pr.mergeableState
-  if (state === 'dirty') out.push(warn(`This PR has merge conflicts with ${base}.`))
-  else if (!state || state === 'unknown') out.push(dim('Mergeability is still computing on GitHub.'))
-  if (run.baseAheadCount > 0) out.push(dim(`${base} has moved ${plural(run.baseAheadCount, 'commit', 'commits')} since this PR forked.`))
+  if (!state || state === 'unknown') out.push(dim('Mergeability is still computing on GitHub.'))
+  if (run.baseAheadCount > 0) out.push(dim(`${run.pr.baseRef} has moved ${plural(run.baseAheadCount, 'commit', 'commits')} since this PR forked.`))
   return out
 }
 
@@ -363,17 +437,22 @@ function shapeLine(board: Board): string {
   return `Shape: ${counts}${s.scale}.${areas}`
 }
 
-// A follow-up item: its controls, then the ask, then the verdict's evidence.
+// A follow-up item, in a finding's shape: its selection box, its toggle, its verdict and
+// place; then the ask and the verdict's evidence, whole and with an input once opened.
 function followUpLine(run: RunState, item: FollowUpItem): ViewNode {
   const place = item.threadId ? where(item.path, item.line) || 'thread' : 'review summary'
   const state = [resolvedWord(item.isResolved), item.isOutdated ? 'outdated' : ''].filter(Boolean)
   const evidence = `→ ${oneLine(item.evidence)}`
     + (item.fixedIn ? `; fixed in ${oneLine(item.fixedIn)}` : '')
     + (item.threadId && state.length ? `; thread ${state.join(', ')}` : '')
+  const open = shown(run, item.id)
   return column([
-    row([selectBox(run, item.id)], { gap: 1 }),
-    text(`${GLYPH[item.status] ?? '❓'} ${item.id} ${place} — ${oneLine(item.ask)}`, { bold: true }),
-    column([dim(evidence), askInput(item.id)], { paddingLeft: 4 }),
+    row([fixed(selectBox(run, item.id)), fixed(toggle(run, item.id)), fixed(line([FOLLOW_UP[item.status] ?? FOLLOW_UP.unverifiable])), text(oneLine(place), { wrap: 'truncate-start' })]),
+    column([
+      text(oneLine(item.ask), { bold: true }),
+      dim(evidence, open ? {} : { maxLines: 2 }),
+      open ? askInput(item.id) : null,
+    ], { paddingLeft: 4 }),
   ], { marginTop: 1 })
 }
 
@@ -394,12 +473,8 @@ function followUpSection(run: RunState, board: Board, columns: number): ViewNode
 // Where an item sits on the board decides its controls.
 type Placement = 'recommended' | 'other' | 'notPosting'
 
-// Whether an item's details are shown: Recommended by default, the rest hidden, each
-// flipped by the person's own toggle.
-const shown = (run: RunState, id: string, placement: Placement): boolean => (placement === 'recommended') !== !!run.toggled?.includes(id)
-
 export function toggleDetails(run: RunState | null, id: string): RunState | null {
-  if (!run?.board || !findItem(run.board, id)) return run
+  if (!run?.board || !(findItem(run.board, id) || run.board.followUp?.items.some((i) => i.id === id))) return run
   const toggled = run.toggled ?? []
   return { ...run, toggled: toggled.includes(id) ? toggled.filter((x) => x !== id) : [...toggled, id] }
 }
@@ -413,36 +488,47 @@ function coveredBy(item: BoardItem): string {
   return `Covered by ${whose}${place ? ` on ${place}` : ''}${state ? `, ${state}` : ''}.`
 }
 
-// Every finding has one shape, wherever it sits: a short row of controls, the title, a
-// dim line of what it is, why it sits where it does, its flags, the thread it overlaps,
-// its details and an input to ask about it. The controls come first so a long title can
-// never push them out of the pane.
+// Every finding has one shape, wherever it sits. Its first row holds what is short: the
+// control its section is for (select, promote or restore), the toggle that opens it, its
+// severity, and its place, cut from the left in a narrow pane. Under it: the title, two
+// lines of the claim (or what a challenge narrowed it to), its flags, the thread it
+// overlaps, a dim line of its verdict and lens, and why it sits where it does. Opened, it
+// adds its details, the controls that move or challenge it, and an input to ask about it.
 function findingItem(run: RunState, item: BoardItem, placement: Placement, covered = false): ViewNode {
   const posted = isPosted(run, item.id)
-  const controls: (ViewNode | null)[] = placement === 'recommended'
-    ? [selectBox(run, item.id), posted ? null : button(`demote-${item.id}`, 'demote', { dimColor: true })]
-    : placement === 'other'
-      ? [button(`promote-${item.id}`, 'promote', { dimColor: true })]
-      : [button(`restore-${item.id}`, 'restore', { dimColor: true })]
-  if (placement !== 'notPosting' && !posted) controls.push(button(`dismiss-${item.id}`, 'dismiss', { dimColor: true }))
-  controls.push(challengeControl(run, item))
-  const meta = [item.severity, item.verdict ? VERDICT_WORDS[item.verdict] : '', item.lens ? oneLine(item.lens) : '', changedTag(item)].filter(Boolean).join(' · ')
+  const primary = placement === 'recommended' ? selectBox(run, item.id)
+    : placement === 'other' ? button(`promote-${item.id}`, 'promote', { dimColor: true })
+      : button(`restore-${item.id}`, 'restore', { dimColor: true })
+  const open = shown(run, item.id)
+  const place = where(item.location?.path, item.location?.line)
+  const narrowed = item.refutation?.tightenedClaim
+  const teaser: Flow = open ? {} : { maxLines: 2 }
+  const meta = [
+    item.verdict ? verdictSpan(item.verdict) : null,
+    item.lens ? span(item.lens, { dimColor: true }) : null,
+    changedTag(item) ? span(changedTag(item), { dimColor: true }) : null,
+    inFlight(run.groups.find((g) => g.id === item.id)) ? span('being challenged…') : null,
+  ]
   const why = covered ? coveredBy(item) : placement !== 'recommended' && item.routingNote ? oneLine(item.routingNote) : ''
   const tag = covered ? null : overlapTag(item)
   const body = details(item)
-  const open = shown(run, item.id, placement)
-  controls.push(button(`more-${item.id}`, open ? 'hide details' : 'details', { dimColor: true }))
-  const narrowed = item.refutation?.tightenedClaim
+  const moves = [
+    placement === 'recommended' && !posted ? button(`demote-${item.id}`, 'demote', { dimColor: true }) : null,
+    placement !== 'notPosting' && !posted ? button(`dismiss-${item.id}`, 'dismiss', { dimColor: true }) : null,
+    challengeControl(run, item),
+  ]
   return column([
-    row(controls, { gap: 1 }),
-    text(`${item.id} ${where(item.location?.path, item.location?.line)} — ${oneLine(item.title)}`, { bold: true }),
+    row([fixed(primary), fixed(toggle(run, item.id)), fixed(line([severitySpan(item.severity)])), place ? text(oneLine(place), { wrap: 'truncate-start' }) : null]),
     column([
-      narrowed ? text(`Narrowed to: ${oneLine(narrowed)}`, { italic: true }) : null,
-      dim(meta),
-      why ? dim(why) : null,
+      text(oneLine(item.title), { bold: true }),
+      narrowed ? text(`Narrowed to: ${oneLine(narrowed)}`, { italic: true, ...teaser })
+        : !open && item.claim ? dim(oneLine(item.claim), teaser) : null,
       flagLine(item),
       tag ? text(tag) : null,
+      meta.some(Boolean) ? line(meta, ' · ') : null,
+      why ? dim(why) : null,
       open && body ? markdown(`details-${item.id}`, body) : null,
+      open && moves.some(Boolean) ? row(moves, { gap: 2, flexWrap: 'wrap' }) : null,
       open ? askInput(item.id) : null,
     ], { paddingLeft: 4 }),
   ], { marginTop: 1 })
@@ -452,26 +538,33 @@ function boardView(run: RunState, opts: Required<ViewOptions>): ViewNode {
   const board = run.board
   if (!board) return column([heading(run), dim('The board is not ready yet.')])
   const notPosting = board.alreadyCovered.length + board.discarded.length
-  const reviewers = board.reviewMeta.selectedReviewers.join(', ')
+  const lenses = board.reviewMeta.selectedReviewers.join(', ')
   const selected = run.selected.filter((id) => !isPosted(run, id))
   const caveat = ownPr(run) ? null : approvalCaveat(run)
   const delta = run.scope.mode === 'delta' ? run.scope : null
+  const critical = board.recommendedToPost.filter((i) => i.severity === 'critical').length
+  const followUps = board.followUp?.items.length ?? 0
+  const hasSlots = Object.keys(run.slots).length > 0
+  // What to act on comes first: the counts, the actions, what is wrong, then the findings.
+  // What describes the run closes the board.
   return column([
     heading(run),
-    text(`${board.recommendedToPost.length} recommended, ${board.discussionOnly.length} other findings, ${notPosting} not posting.${reviewers ? ` Reviewers: ${reviewers}.` : ''}`),
-    Object.keys(run.slots).length ? footer(run, opts.now) : null,
-    delta ? row([text(`Reviewed ${delta.files.length} of ${delta.totalFiles} changed files, since ${delta.from.slice(0, 7)}.`), deliberate('review-everything', 'Review everything')], { gap: 2, flexWrap: 'wrap' }) : null,
-    dim(shapeLine(board)),
-    ...mergeSignals(run),
-    ...board.reviewMeta.warnings.map(warn),
-    opts.focused ? null : dim('Focus the pane (ctrl+x tab) to use its keys.'),
+    line([
+      span(`${board.recommendedToPost.length} recommended`, { bold: true }),
+      critical ? span(`(${critical} critical)`, { color: 'error' }) : null,
+      span(`· ${board.discussionOnly.length} other · ${notPosting} not posting${followUps ? ` · ${plural(followUps, 'follow-up', 'follow-ups')}` : ''}`),
+    ]),
     run.readOnly ? warn(run.readOnly) : row([
       selected.length ? action('draft', 'd', `Draft ${selected.length} selected`) : dim('Select items to draft.'),
       action('too-picky', 't', 'Too picky'),
       ownPr(run) ? null : deliberate('approve', 'Approve without comments'),
       cancelButton(),
-    ], { marginTop: 1, flexWrap: 'wrap', gap: 2 }),
+    ], { flexWrap: 'wrap', gap: 2 }),
+    opts.focused ? null : dim('Focus the pane (ctrl+x tab) to use its keys.'),
+    mergeConflict(run),
+    ...board.reviewMeta.warnings.map(warn),
     caveat ? warn(caveat) : null,
+    delta ? row([text(`Reviewed ${delta.files.length} of ${delta.totalFiles} changed files, since ${delta.from.slice(0, 7)}.`), deliberate('review-everything', 'Review everything')], { gap: 2, flexWrap: 'wrap' }) : null,
     followUpSection(run, board, opts.columns),
     column([
       rule(`Recommended to post (${board.recommendedToPost.length})`, opts.columns),
@@ -480,7 +573,7 @@ function boardView(run: RunState, opts: Required<ViewOptions>): ViewNode {
     ], { marginTop: 1 }),
     board.discussionOnly.length ? column([
       rule(`Other findings (${board.discussionOnly.length})`, opts.columns),
-      dim('Promote a finding to recommend it, or ask Claude about one.'),
+      dim('Promote a finding to recommend it. ▸ opens an item: its details, its other controls, and a question for Claude.'),
       ...board.discussionOnly.map((item) => findingItem(run, item, 'other')),
     ], { marginTop: 1 }) : null,
     notPosting ? column([
@@ -492,7 +585,14 @@ function boardView(run: RunState, opts: Required<ViewOptions>): ViewNode {
       rule(`Positive observations (${board.positiveObservations.length})`, opts.columns),
       ...board.positiveObservations.map((p) => text('• ' + oneLine(p))),
     ], { marginTop: 1 }) : null,
-    Object.keys(run.slots).length ? column([rule('Agents', opts.columns), ...agentRows(run)], { marginTop: 1 }) : null,
+    column([
+      rule('About this run', opts.columns),
+      dim(shapeLine(board)),
+      lenses ? dim(`Lenses: ${lenses}.`) : null,
+      ...mergeNotes(run),
+      hasSlots ? footer(run, opts.now) : null,
+      ...(hasSlots ? agentRows(run, opts.columns) : []),
+    ], { marginTop: 1 }),
   ])
 }
 
@@ -515,15 +615,23 @@ const lineHeader = (c: PlannedLineComment, posted: boolean): string =>
 const replyThread = (r: PlannedReply): string =>
   r.threadPath ? `the thread on ${where(r.threadPath, r.threadLine)}` : `comment ${r.commentId}`
 
-// What posts now: the plan's entries less those already posted.
-export function tally(run: RunState): string {
+const EVENT_WORDS: Record<ReviewEvent, string> = { COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes', APPROVE: 'Approve' }
+const EVENT_STYLE: Record<ReviewEvent, Omit<Span, 'text'>> = { COMMENT: {}, REQUEST_CHANGES: { color: 'error' }, APPROVE: { color: 'success' } }
+
+// What posts now: the plan's entries less those already posted, then the review event.
+function tallySpans(run: RunState): Span[] {
   const plan = run.plan
   const open = (covers: string[]): boolean => !covers.some((id) => isPosted(run, id))
   const lines = plan ? plan.lineComments.filter((c) => open(c.covers)).length : 0
   const replies = plan ? plan.replies.filter((r) => open(r.covers)).length : 0
   const body = !!plan && plan.body.trim() !== '' && open(plan.bodyCovers)
-  return `${plural(lines, 'line comment', 'line comments')} · ${plural(replies, 'thread reply', 'thread replies')} · review body: ${body ? 'yes' : 'no'} · event: ${submittedEvent(run) ?? 'No review event'}`
+  const event = submittedEvent(run)
+  return [
+    span(`${plural(lines, 'line comment', 'line comments')} · ${plural(replies, 'thread reply', 'thread replies')} · review body: ${body ? 'yes' : 'no'}`),
+    span(`event: ${event ? EVENT_WORDS[event] : 'No review event'}`, event ? EVENT_STYLE[event] : {}),
+  ]
 }
+export const tally = (run: RunState): string => viewText(line(tallySpans(run), ' · '))
 
 // Items with an existing thread but no comment to reply to post as new comments.
 function noReplyTarget(run: RunState): string[] {
@@ -556,7 +664,7 @@ function previewView(run: RunState, opts: Required<ViewOptions>): ViewNode {
   const repliesAlone = plan.replies.length > 0 && !plan.lineComments.length && !plan.body.trim() && !submittedEvent(run)
   return column([
     heading(run),
-    run.error ? warn(run.error) : null,
+    run.error ? fail(run.error) : null,
     opts.focused ? null : dim('Focus the pane (ctrl+x tab) to use its keys.'),
     text('Review preview', { bold: true }),
     row(EVENTS.filter((e) => !ownPr(run) || e.event === 'COMMENT').map((e) => {
@@ -564,7 +672,7 @@ function previewView(run: RunState, opts: Required<ViewOptions>): ViewNode {
       return e.hotkey ? action(e.key, e.hotkey, label) : deliberate(e.key, label)
     }), { flexWrap: 'wrap', gap: 2 }),
     caveat ? warn(caveat) : null,
-    text(tally(run)),
+    line(tallySpans(run), ' · '),
     repliesAlone ? dim('Thread replies post on their own; no review event is submitted.') : null,
     row([
       blockers.length ? null : deliberate('post', 'Post this review', true),
@@ -612,11 +720,12 @@ function postingView(run: RunState): ViewNode {
 }
 
 function doneView(run: RunState): ViewNode {
+  const event = submittedEvent(run)
   return column([
     heading(run),
-    run.error ? warn(run.error) : text(`Posted to ${run.handle}.`),
+    run.error ? fail(run.error) : text(`Posted to ${run.handle}.`, { color: 'success' }),
     run.posted.length ? text(`Posted items: ${run.posted.join(', ')}.`) : null,
-    run.plan ? dim(`Review event: ${submittedEvent(run) ?? 'none (thread replies only)'}.`) : null,
+    run.plan ? dim(`Review event: ${event ? EVENT_WORDS[event] : 'none (thread replies only)'}.`) : null,
     dim('What posted is listed in the conversation.'),
   ])
 }
@@ -625,7 +734,7 @@ function doneView(run: RunState): ViewNode {
 function failedView(run: RunState): ViewNode {
   return column([
     heading(run),
-    warn(run.error === CANCELLED ? 'Review cancelled.' : `Review failed: ${run.error ?? 'unknown error'}`),
+    run.error === CANCELLED ? warn('Review cancelled.') : fail(`Review failed: ${run.error ?? 'unknown error'}`),
     run.posted.length ? text(`Already posted to ${run.handle}: ${run.posted.join(', ')}.`) : null,
     ...run.warnings.map(warn),
     dim('Run /review-pr to start a new review.'),

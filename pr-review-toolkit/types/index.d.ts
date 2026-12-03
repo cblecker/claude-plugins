@@ -148,8 +148,7 @@ export type RunState = {
   // Board ids the person dismissed (Not posting, restorable), and the sections the person
   // moved items to: a re-route after an on-demand challenge leaves those where they are.
   dismissed: string[]; placed?: Record<string, BoardSection>
-  // Board items whose details the person showed or hid, against their section's default
-  // (Recommended shown, the rest hidden).
+  // Board and follow-up items the person opened: their details show.
   toggled?: string[]
   board?: Board; selected: string[]; drafts: Draft[]; firstDrafts?: Draft[]; event: ReviewEvent | null; posted: string[]
   // plan: what posts, fixed with the drafts. error in 'preview' or 'done': the last post's failure.

@@ -145,26 +145,30 @@ forgotten.
 
 ## The review pane
 
-While the review runs, the pane shows each agent's state and tokens (with a
+While the review runs, the pane shows a progress bar for the stage, a count of
+agents, tokens, estimated cost and time, each agent's state and tokens (with a
 control that opens its transcript), the candidates as they arrive, and each
-finding's challenge. A footer counts agents, tokens, estimated cost and time.
+finding's challenge.
 
-The board shows Recommended (selected to post), Other findings, Not posting,
-your follow-up items, positive observations, and the PR's shape, with the run's
-agents, tokens, cost and time under the counts. Every finding has the same
-shape: its controls, its location and title, what a challenge narrowed it to,
-its severity, verdict, lens and flags, and why it sits where it does. Its
-details (the quoted code, the claim and failure scenario beside the refuter's
-reasoning and counter-quote, a suggested fix) and an input to ask about it show
-by default on Recommended and behind **details** elsewhere.
+The board leads with the counts, the actions and any warnings, then your
+follow-up items, Recommended (selected to post), Other findings, Not posting
+and positive observations. It closes with what describes the run: the PR's
+shape, the lenses, and the agents with their tokens, cost and time. Every
+finding has the same shape: its severity and location, its title, two lines of
+its claim (or what a challenge narrowed it to), its flags, its verdict and
+lens, and why it sits where it does. Opening it with its `▸ F1` toggle shows
+its details (the quoted code, the claim and failure scenario beside the
+refuter's reasoning and counter-quote, a suggested fix), the controls that move
+or challenge it, and an input to ask about it. Follow-up items open the same
+way.
 
 | Control | What it does |
 | --- | --- |
 | `[x]` | Select a recommended finding or a follow-up item |
-| promote / demote | Move a finding between Recommended and Other; your placement stands when a challenge re-routes it |
-| dismiss / restore | Move a finding to Not posting (remembered for this PR) or back |
-| details | Show or hide a finding's details and its Ask input |
-| challenge | Run a refuter on one finding now; its old verdict stays until a new one lands |
+| `▸ F1` | Open or close an item: its details, its other controls and its Ask input |
+| promote / demote | Move a finding between Recommended and Other; your placement stands when a challenge re-routes it. Demote is on an opened finding |
+| dismiss / restore | Move a finding to Not posting (remembered for this PR) or back. Dismiss is on an opened finding |
+| challenge | On an opened finding: run a refuter on it now; its old verdict stays until a new one lands |
 | Skip challenges | While refuters run: stop them and route with what landed |
 | Ask Claude | Send a question about one item to Claude |
 | Too picky | Demote every non-critical recommendation not changed since your last review |
