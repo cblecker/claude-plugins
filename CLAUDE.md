@@ -30,6 +30,7 @@ structure.
 |---------|---------|
 | `claude plugin validate .` | Validate marketplace |
 | `claude plugin validate ./<plugin-name>` | Validate specific plugin |
+| `claude plugin test ./<plugin-name>` | Run a plugin's tests (plugins with a hooks module) |
 | `npx markdownlint-cli2 --config ${CLAUDE_PROJECT_DIR}/.markdownlint-cli2.jsonc "**/*.md"` | Lint markdown files |
 | `uvx skillsaw --strict` | Lint plugin |
 
