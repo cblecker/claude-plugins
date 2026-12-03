@@ -623,16 +623,19 @@ test('edit returns to the board and a late set_drafts is then refused (R34)', ()
 })
 
 test('reword keeps the preview to come back to; back to preview needs it', () => {
-  const rewording = startReword(onPreview())!
+  const rewording = startReword(onPreview(), ' shorter ')!
   expect(rewording.stage).toBe('drafting')
   expect(rewording.plan).toEqual(plan())
+  expect(rewording.rewords).toEqual(['shorter'])
+  expect(startReword({ ...rewording, stage: 'preview' }, 'less formal')!.rewords).toEqual(['shorter', 'less formal'])
+  expect(startDrafting(backToBoard(rewording))!.rewords).toBeUndefined()
   expect(draftsRejection(rewording, rewording.drafts)).toBe(null)
   expect(backToPreview(rewording)!.stage).toBe('preview')
   expect(applyKey(rewording, 'preview')!.stage).toBe('preview')
   const drafting = onBoard({ stage: 'drafting' })
   expect(backToPreview(drafting)).toBe(drafting)
-  expect(startReword(onBoard())).toBe(null)
-  expect(startReword(approveWithoutComments(onBoard()))).toBe(null)
+  expect(startReword(onBoard(), 'x')).toBe(null)
+  expect(startReword(approveWithoutComments(onBoard()), 'x')).toBe(null)
 })
 
 test('applyKey dispatches by element key and ignores what it does not know', () => {

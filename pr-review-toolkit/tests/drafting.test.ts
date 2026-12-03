@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { acceptDrafts, cleanDrafts, draftPrompt, draftsRejection, validateDrafts } from '../hooks/lib/drafting'
-import { learnStyle, readStyle, rewrites, STYLE_KEEP, styleBlock } from '../hooks/lib/style'
+import { learnStyle, readStyle, rewrites, STYLE_KEEP, STYLE_PER_POST, styleBlock } from '../hooks/lib/style'
 import type { PostingPlan } from '../hooks/lib/types'
 
 const RULES = 'Drafting rules: sound like the user.'
@@ -269,6 +269,21 @@ test('a posted draft that changed since its first version becomes a style exampl
   expect(JSON.parse(block.split('\n')[2]!).length).toBe(5)
   expect(styleBlock({ v: 1, examples: [] })).toBe('')
   expect(readStyle('junk')).toEqual({ v: 1, examples: [] })
+})
+
+test('style examples keep the Reword instructions, at most STYLE_PER_POST from one post', () => {
+  const ids = ['F1', 'F2', 'F3', 'F4']
+  const firstDrafts = ids.map((id) => ({ id, kind: 'body' as const, body: 'Long and formal ' + id }))
+  const drafts = ids.map((id) => ({ id, kind: 'body' as const, body: 'Short ' + id }))
+  const learned = learnStyle({ v: 1, examples: [] }, { firstDrafts, drafts, posted: ids, rewords: ['shorter', 'less formal'] }, [], 7)!
+  expect(learned.examples.length).toBe(STYLE_PER_POST)
+  expect(learned.examples[0]).toEqual({ before: 'Long and formal F1', asked: ['shorter', 'less formal'], after: 'Short F1', at: 7 })
+  const fed = JSON.parse(styleBlock(learned).split('\n')[2]!)
+  expect(fed[0]).toEqual({ firstDraft: 'Long and formal F1', asked: ['shorter', 'less formal'], posted: 'Short F1' })
+  // An example without instructions, or with malformed ones, is fed without `asked`.
+  const read = readStyle({ v: 1, examples: [{ before: 'b', asked: [1], after: 'a', at: 1 }] })
+  expect(read.examples).toEqual([{ before: 'b', after: 'a', at: 1 }])
+  expect(JSON.parse(styleBlock(read).split('\n')[2]!)).toEqual([{ firstDraft: 'b', posted: 'a' }])
 })
 
 test('the draft request carries the rules, then the style examples, then the items', () => {

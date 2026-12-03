@@ -823,7 +823,7 @@ export function startDrafting(run: RunState | null): RunState | null {
   if (!onBoard(run) || run.readOnly) return null
   const selected = run.selected.filter((id) => selectable(run, id))
   if (!selected.length) return null
-  const { plan: _plan, error: _error, firstDrafts: _first, ...rest } = run
+  const { plan: _plan, error: _error, firstDrafts: _first, rewords: _rewords, ...rest } = run
   return { ...rest, selected, stage: 'drafting', drafts: [], event: run.event ?? 'COMMENT' }
 }
 
@@ -855,9 +855,13 @@ export function backToPreview(run: RunState | null): RunState | null {
 }
 
 // Reword: back to drafting with the current drafts and plan kept, so the preview can come
-// back if Claude does not answer; or null when there are no drafts to reword.
-export function startReword(run: RunState | null): RunState | null {
-  return run && run.stage === 'preview' && run.plan && run.drafts.length ? { ...run, stage: 'drafting' } : null
+// back if Claude does not answer; or null when there are no drafts to reword. The
+// instruction is kept for style memory.
+const REWORD_MAX = 300
+export function startReword(run: RunState | null, instruction: string): RunState | null {
+  if (!run || run.stage !== 'preview' || !run.plan || !run.drafts.length) return null
+  const asked = clean(instruction).trim().slice(0, REWORD_MAX)
+  return { ...run, stage: 'drafting', ...(asked ? { rewords: [...(run.rewords ?? []), asked] } : {}) }
 }
 
 // The board-and-preview actions that only change state, by element key; Draft, Post, Cancel

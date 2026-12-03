@@ -151,6 +151,8 @@ export type RunState = {
   // Board and follow-up items the person opened: their details show.
   toggled?: string[]
   board?: Board; selected: string[]; drafts: Draft[]; firstDrafts?: Draft[]; event: ReviewEvent | null; posted: string[]
+  // The Reword instructions given since drafting started, in order: kept with style examples.
+  rewords?: string[]
   // plan: what posts, fixed with the drafts. error in 'preview' or 'done': the last post's failure.
   plan?: PostingPlan
   // Where this run's record is written (the plugin data folder); absent when it is not.

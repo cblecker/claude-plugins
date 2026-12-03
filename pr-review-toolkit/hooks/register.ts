@@ -553,7 +553,7 @@ async function submit($: EngineInterface, key: string, value: string) {
   try {
     if (key === 'reword') {
       let next = null as RunState | null
-      await setRun($, (r) => { next = startReword(r); return next ?? r })
+      await setRun($, (r) => { next = startReword(r, text); return next ?? r })
       if (next) tell($, rewordPrompt(next, text, await rules($), await style($)))
     } else if (key.startsWith('ask-')) {
       const id = key.slice('ask-'.length)

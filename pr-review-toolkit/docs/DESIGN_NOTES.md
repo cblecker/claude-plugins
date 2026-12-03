@@ -186,7 +186,7 @@ non-critical findings on code unchanged since your review route to Other.
 | Resume pointer | `$.state` kept with the transcript, and a session-keyed file in the data folder | A kept value is capped at 100,000 characters, so it names the run instead of holding it; the file covers a resume where the kept value does not come back |
 | Run record | the data folder, one file per stage reached | Run timings, per-agent cost, and inputs for later tuning |
 | Per-PR memory | `$.store`, one key per PR | Shared by sessions; compact entries, evicted after 90 days, since the store is capped at 4 MiB in all |
-| Style examples | `$.store`, one key | The last ten first-draft → posted pairs that differ; five go with each draft request |
+| Style examples | `$.store`, one key | The last ten first-draft → posted pairs that differ, each with the Reword instructions behind it and at most three from one post; five go with each draft request |
 
 The run's inputs (threads, reviews, manifests, follow-up context, earlier
 findings) live in the one run value rather than a separate one: every pure

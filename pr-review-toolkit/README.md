@@ -189,9 +189,10 @@ could not be read, a delta that could not be determined.
 
 **Draft.** The pane sends Claude the selected items with the drafting rules
 (`prompts/drafting.md`) and the last few examples of how you reworded earlier
-drafts before posting them. Claude calls `set_drafts` once, covering every
-selected id; the mod answers `accepted` or what to fix. Claude only drafts: the
-review event is chosen in the pane, and nothing posts from the conversation.
+drafts before posting them, with what you asked for in Reword. Claude calls
+`set_drafts` once, covering every selected id; the mod answers `accepted` or
+what to fix. Claude only drafts: the review event is chosen in the pane, and
+nothing posts from the conversation.
 
 **Preview.** Accepting the drafts fixes the posting plan, and the pane shows
 exactly it: every line comment with its `path:line`, every thread reply with

@@ -24,7 +24,9 @@ or in its `alsoCovers` (see below).
 
 Drafts should:
 
-- sound like the user wrote them
+- sound like the user wrote them: when `<style-examples>` are given, match the
+  posted versions' length, directness, hedging, and openings. Use `asked` to tell
+  a voice preference from a one-off content fix, and carry over only the voice
 - be concise and actionable
 - avoid boilerplate, severity labels, and AI markers
 - include enough context for the PR author to act: the failure scenario makes
