@@ -74,15 +74,15 @@ export function applyFindings(run: RunState | null, agentId: string | undefined,
 }
 
 // The follow-up verifier's verdicts on the reviewer's earlier asks.
-export function applyVerdicts(run: RunState | null, agentId: string | undefined, input: any): Out {
+export function applyVerdicts(run: RunState | null, agentId: string | undefined, input: unknown): Out {
   const hit = slotOf(run, agentId)
   if (!run || !hit) return { answer: unknownAgent(run), run, added: [] }
   const [key, slot] = hit
   const refused = refusal(run, slot, 'verifier', 'finding')
   if (refused) return { answer: refused, run, added: [] }
-  const errors = validateVerdicts(input)
-  if (errors.length) return { answer: `rejected: ${errors.slice(0, 10).join('; ')}. Fix exactly these and call again.`, run, added: [] }
-  return { answer: ACCEPTED, run: { ...withSlot(run, key, slot), verdicts: input.items }, added: [] }
+  const v = validateVerdicts(input, run.followUp?.threads.map((t) => t.id) ?? [])
+  if ('errors' in v) return { answer: `rejected: ${v.errors.slice(0, 10).join('; ')}. Fix exactly these and call again.`, run, added: [] }
+  return { answer: ACCEPTED, run: { ...withSlot(run, key, slot), verdicts: v.verdicts }, added: [] }
 }
 
 // A refuter's verdicts, with each counter-quote's check (`counterChecks`, by group id, run

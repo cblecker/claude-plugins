@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { ACCEPTED, applyFindings, applyRefutations, applyVerdicts, NOT_COLLECTING, UNKNOWN_AGENT } from '../hooks/lib/deposit'
 import { MAX_FINDINGS, validateRefutations } from '../hooks/lib/validate'
+import type { RunState } from '../hooks/lib/types'
 import { candidate, finding, runOf, slot } from './fixtures'
 
 const run = runOf({ slots: { 'lens:code-reviewer': slot(), verifier: slot({ role: 'verifier', lens: undefined, agentId: 'ag2' }) } })
@@ -71,6 +72,23 @@ test('the verifier\'s verdicts are validated and stored', () => {
   const blank = applyVerdicts(run, 'ag2', { items: [{ ask: '  ', status: 'addressed', evidence: 7 }] }).answer
   expect(blank).toMatch(/items\[0\]\.ask is required/)
   expect(blank).toMatch(/items\[0\]\.evidence is required/)
+})
+
+test('verdicts are stored normalized, each on a known thread at most once', () => {
+  const followUp = { threads: [{ id: 'T1' }] } as unknown as RunState['followUp']
+  const fu = { ...run, followUp }
+  const ok = applyVerdicts(fu, 'ag2', { items: [
+    { threadId: ' T1 ', ask: ' a ', status: 'partial', evidence: 'e ', fixedIn: ' abc123 ', extra: 1 },
+    { ask: 'summary ask', status: 'addressed', evidence: 'e', fixedIn: 42 },
+  ] })
+  expect(ok.answer).toBe(ACCEPTED)
+  expect(ok.run!.verdicts).toEqual([
+    { threadId: 'T1', ask: 'a', status: 'partial', evidence: 'e', fixedIn: 'abc123' },
+    { ask: 'summary ask', status: 'addressed', evidence: 'e' },
+  ])
+  const item = { ask: 'a', status: 'addressed', evidence: 'e' }
+  expect(applyVerdicts(fu, 'ag2', { items: [{ ...item, threadId: 'T9' }] }).answer).toMatch(/items\[0\]\.threadId must be one of/)
+  expect(applyVerdicts(fu, 'ag2', { items: [{ ...item, threadId: 'T1' }, { ...item, threadId: 'T1' }] }).answer).toMatch(/items\[1\]: thread T1 has more than one verdict/)
 })
 
 // ---- refutations ----

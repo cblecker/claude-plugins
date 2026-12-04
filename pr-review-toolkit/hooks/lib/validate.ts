@@ -1,4 +1,4 @@
-import type { Finding, Severity } from './types'
+import type { Finding, Severity, Verdict, VerdictStatus } from './types'
 
 // Deposit validation: what an agent sent, checked in code, normalized to the stored shape,
 // or the errors that name what to fix. Unknown fields are dropped.
@@ -55,14 +55,33 @@ export function validateFindings(input: unknown): { errors: string[] } | { depos
   return errors.length ? { errors } : { deposit: { findings: findings as Finding[], positiveObservations: positives } }
 }
 
-export function validateVerdicts(input: any): string[] {
+// The follow-up verifier's deposit: one verdict per ask, each on one of the follow-up's
+// threads (`threadIds`), at most once, or on a review-summary ask (no threadId). A verdict
+// on an unknown thread would match no thread item and be lost. A fixedIn that is not a
+// string is dropped.
+export function validateVerdicts(input: unknown, threadIds: readonly string[]): { errors: string[] } | { verdicts: Verdict[] } {
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  if (!Array.isArray(i.items)) return { errors: ['items must be an array'] }
   const errors: string[] = []
-  if (!Array.isArray(input?.items)) return ['items must be an array']
-  input.items.forEach((v: any, i: number) => {
-    for (const k of ['ask', 'status', 'evidence']) if (!str(v?.[k])) errors.push(`items[${i}].${k} is required`)
-    if (str(v?.status) && !STATUSES.includes(v.status)) errors.push(`items[${i}].status must be addressed|partial|not_addressed|unverifiable`)
+  const verdicts: Verdict[] = []
+  const seen = new Set<string>()
+  i.items.forEach((raw, n) => {
+    const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+    const at = `items[${n}]`
+    const before = errors.length
+    for (const k of ['ask', 'status', 'evidence']) if (!str(v[k])) errors.push(`${at}.${k} is required`)
+    if (str(v.status) && !STATUSES.includes(str(v.status))) errors.push(`${at}.status must be addressed|partial|not_addressed|unverifiable`)
+    const threadId = str(v.threadId)
+    if (threadId && !threadIds.includes(threadId)) errors.push(`${at}.threadId must be one of the follow-up's thread ids, or omitted for a review-summary ask`)
+    else if (threadId && seen.has(threadId)) errors.push(`${at}: thread ${threadId} has more than one verdict`)
+    if (errors.length > before) return
+    if (threadId) seen.add(threadId)
+    const out: Verdict = { ask: str(v.ask), status: str(v.status) as VerdictStatus, evidence: str(v.evidence) }
+    if (threadId) out.threadId = threadId
+    if (str(v.fixedIn)) out.fixedIn = str(v.fixedIn)
+    verdicts.push(out)
   })
-  return errors
+  return errors.length ? { errors } : { verdicts }
 }
 
 const VERDICTS: readonly string[] = ['refuted', 'narrowed', 'survived', 'unverifiable']
