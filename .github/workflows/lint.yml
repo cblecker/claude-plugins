@@ -34,3 +34,6 @@ jobs:
 
       - name: Run markdownlint
         run: npx markdownlint-cli2 "**/*.md"
+
+      - name: Check markdown formatting
+        run: npx prettier@3.10.2 --check "**/*.md"
