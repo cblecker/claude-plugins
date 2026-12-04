@@ -42,10 +42,10 @@ async function setRun($: EngineInterface, fn: (r: RunState | null) => RunState |
   let after: RunState | null = null
   await update($, runAtom, (r) => { before = r; return (after = fn(r)) })
   if (!after || after === before) return
+  afterWrite($, before, after)
   snapshot($, after)
   const file = recordFile(before, after, await $.clock.now().catch(() => 0))
   if (file) void writeRecord($, file)
-  afterWrite($, before, after)
 }
 // The resume pointer, kept with the conversation (a resume or fork brings it back, /clear
 // does not).

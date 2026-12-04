@@ -36,7 +36,7 @@ function refusedArg(arg: string, sub: string): boolean {
   return sub === 'blame' && /^-[^-]*S/.test(arg) // -S <revs-file>, also bundled (-wSl): a file's lines echo in the errors
 }
 
-export const GIT_USAGE = 'args is git\'s argument list without "git", starting with the subcommand: diff, show, log or blame with read-only options; rev-list only with --count; merge-base only with --is-ancestor. Paths are relative to the checkout.'
+export const GIT_USAGE = 'args is git\'s argument list without "git", starting with the subcommand: diff, show, log or blame with read-only options; rev-list only with --count; merge-base only with --is-ancestor. Paths are relative to the checkout and taken literally, with no globs.'
 
 // Why these arguments are refused, or null when the git tool may run them.
 export function gitArgsError(args: unknown): string | null {
@@ -59,7 +59,8 @@ export async function runGitTool(io: Io, cwd: string, args: unknown): Promise<st
   const [sub, ...rest] = args as string[]
   // External diff drivers and text conversion run programs a repository's config names.
   const safety = sub === 'diff' || sub === 'show' || sub === 'log' ? ['--no-ext-diff', '--no-textconv'] : sub === 'blame' ? ['--no-textconv'] : []
-  const r = await io.run(['git', '-c', 'core.quotePath=false', sub!, ...safety, ...rest], { cwd, timeoutMs: 60000 })
+  // Paths are taken as written: a filename that looks like pathspec magic names itself.
+  const r = await io.run(['git', '-c', 'core.quotePath=false', '--literal-pathspecs', sub!, ...safety, ...rest], { cwd, timeoutMs: 60000 })
   if (r.exitCode !== 0 && !(sub === 'merge-base' && r.exitCode === 1)) return `git ${sub} failed (exit ${r.exitCode}): ${String(r.stderr).trim().slice(0, 2000)}`
   const out = sub === 'merge-base' ? (r.exitCode === 0 ? 'yes: it is an ancestor' : 'no: it is not an ancestor') : String(r.stdout)
   if (out.length <= GIT_OUTPUT_MAX && !r.truncated) return out || '(no output)'

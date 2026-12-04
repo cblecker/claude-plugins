@@ -42,12 +42,12 @@ const io = (stdout: string, exitCode = 0, seen: string[][] = []): Io => ({
   mcp: async () => ({}), complete: async () => ({ isAnswered: false, text: '' }),
 })
 
-test('runs git in the checkout with external programs off, and caps the output', async () => {
+test('runs git in the checkout with external programs and pathspec magic off, and caps the output', async () => {
   const seen: string[][] = []
-  expect(await runGitTool(io('diff text', 0, seen), '/w', ['diff', 'a', 'b'])).toBe('diff text')
-  expect(seen[0]).toEqual(['git', '-c', 'core.quotePath=false', 'diff', '--no-ext-diff', '--no-textconv', 'a', 'b'])
+  expect(await runGitTool(io('diff text', 0, seen), '/w', ['diff', 'a', 'b', '--', ':(literal)foo.ts'])).toBe('diff text')
+  expect(seen[0]).toEqual(['git', '-c', 'core.quotePath=false', '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', 'a', 'b', '--', ':(literal)foo.ts'])
   expect(await runGitTool(io('', 0, seen), '/w', ['blame', 'f'])).toBe('(no output)')
-  expect(seen[1]).toEqual(['git', '-c', 'core.quotePath=false', 'blame', '--no-textconv', 'f'])
+  expect(seen[1]).toEqual(['git', '-c', 'core.quotePath=false', '--literal-pathspecs', 'blame', '--no-textconv', 'f'])
   const long = await runGitTool(io('x'.repeat(GIT_OUTPUT_MAX + 5)), '/w', ['log'])
   expect(long.endsWith(`[output cut at ${GIT_OUTPUT_MAX} characters; narrow the range or the paths]`)).toBe(true)
 })

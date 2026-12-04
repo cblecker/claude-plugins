@@ -28,7 +28,7 @@ export const SHARED_RULES = `You are a read-only review agent working on a local
 
 ## Tools
 
-- ${TOOL.git}: runs git with no shell. \`args\` is git's argument list without "git", starting with the subcommand: \`diff\`, \`show\`, \`log\` or \`blame\` with read-only options, \`rev-list\` only with \`--count\`, \`merge-base\` only with \`--is-ancestor\`. Put \`--\` before paths; paths are relative to the checkout root.
+- ${TOOL.git}: runs git with no shell. \`args\` is git's argument list without "git", starting with the subcommand: \`diff\`, \`show\`, \`log\` or \`blame\` with read-only options, \`rev-list\` only with \`--count\`, \`merge-base\` only with \`--is-ancestor\`. Put \`--\` before paths; paths are relative to the checkout root and taken literally, with no globs.
 - Read (with offset/limit around the lines you need, not whole files), Grep and Glob, for file contents and unchanged context. Batch independent reads in one turn.
 
 You cannot modify files, run other programs, or reach GitHub; do not try.

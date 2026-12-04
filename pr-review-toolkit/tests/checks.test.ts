@@ -56,7 +56,7 @@ test('runChecks reads each path once at the head and its hunks over the pinned r
   const io: Io = {
     run: async (argv) => {
       seen.push(argv)
-      if (argv[1] === 'show' && argv[2] === `${HEAD}:a.go`) return { exitCode: 0, stdout: FILE, stderr: '' }
+      if (argv[1] === 'show' && argv[2] === `${HEAD}:a.go` || argv[2] === `${HEAD}:-config.yml`) return { exitCode: 0, stdout: FILE, stderr: '' }
       if (argv[1] === 'show' && argv[2] === `${HEAD}:gone.go`) return { exitCode: 128, stdout: '', stderr: "fatal: path 'gone.go' does not exist in 'aaaa'" }
       if (argv[1] === 'show') return { exitCode: 128, stdout: '', stderr: 'fatal: unable to read tree' }
       return { exitCode: 0, stdout: 'diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -3,2 +3,3 @@\n x\n+y\n x\n', stderr: '' }
@@ -68,6 +68,7 @@ test('runChecks reads each path once at the head and its hunks over the pinned r
     candidate('c2', 'pr-test-analyzer', finding('two', 'important', 'a.go', 3, { quote: 'func parse(s string)' })),
     candidate('c3', 'code-reviewer', finding('three', 'important', 'gone.go', 1, { quote: 'whatever it said' })),
     candidate('c4', 'code-reviewer', finding('four', 'important', 'broken.go', 2, { quote: 'whatever it said' })),
+    candidate('c5', 'code-reviewer', finding('five', 'important', '-config.yml', 3, { quote: 'func parse(s string)' })),
   ]
   const out = await runChecks(io, runOf(), cs)
   expect(out.c1).toEqual({ check: { quote: 'ok', inDiff: true }, line: 5 })
@@ -75,7 +76,9 @@ test('runChecks reads each path once at the head and its hunks over the pinned r
   // A path the head does not have is not in the code; a read that fails otherwise is unread.
   expect(out.c3).toEqual({ check: { quote: 'missing', inDiff: null }, line: 1 })
   expect(out.c4).toEqual({ check: { quote: 'unread', inDiff: false }, line: 2 })
-  expect(seen.filter((a) => a[1] === 'show').map((a) => a[2])).toEqual([`${HEAD}:a.go`, `${HEAD}:gone.go`, `${HEAD}:broken.go`])
+  // A root-level name starting with a dash is read like any other: it sits inside `<sha>:<path>`.
+  expect(out.c5?.check.quote).toBe('ok')
+  expect(seen.filter((a) => a[1] === 'show').map((a) => a[2])).toEqual([`${HEAD}:a.go`, `${HEAD}:gone.go`, `${HEAD}:broken.go`, `${HEAD}:-config.yml`])
   expect(seen.find((a) => a.includes('diff'))).toContain(`${MB}..${HEAD}`)
 })
 

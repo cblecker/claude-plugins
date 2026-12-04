@@ -77,7 +77,7 @@ export type FileRead = string | null | typeof NO_FILE
 // in the code); null when git cannot read it otherwise. The head and path go to git as one
 // `<sha>:<path>` argument, so no pathspec magic applies.
 async function fileAtHead(io: Io, run: Pick<RunState, 'pr' | 'checkoutPath'>, path: string): Promise<FileRead> {
-  if (!SHA_RE.test(run.pr.headSha) || path.startsWith('-') || path.includes('\0')) return NO_FILE
+  if (!SHA_RE.test(run.pr.headSha) || path.includes('\0')) return NO_FILE
   try {
     const r = await io.run(['git', 'show', `${run.pr.headSha}:${path}`], { cwd: run.checkoutPath, timeoutMs: 60000 })
     if (r.exitCode === 0) return r.truncated ? null : String(r.stdout)

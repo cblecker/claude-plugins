@@ -247,7 +247,7 @@ The mod runs every git and GitHub step itself. Its agents hold only `Read`,
 read only inside the checkout. The `git` tool takes an argument list with no
 shell, and allows only `diff`, `show`, `log`, `blame`, `rev-list --count` and
 `merge-base --is-ancestor`, without options that write a file, read outside the
-checkout, or run another program. The turns the pane starts (Draft, Reword,
+checkout, or run another program, and takes paths literally (no globs). The turns the pane starts (Draft, Reword,
 Ask Claude) are ordinary Claude turns under your permission mode.
 
 The mod's own git commands are read-only except `git fetch origin
