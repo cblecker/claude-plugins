@@ -149,13 +149,18 @@ test('live view: candidates appear as deposits land, then each finding\'s challe
 })
 
 test('a delta-first follow-up says what it reviews', () => {
-  expect(textOf(base({ scope: { mode: 'delta', from: OLD, source: 'github', files: ['a.go'], totalFiles: 23 } }))).toContain('Reviewing 1 of 23 changed files, since ccccccc.')
+  const run = base({ scope: { mode: 'delta', from: OLD, source: 'github', files: ['a.go'], totalFiles: 23 } })
+  expect(textOf(run)).toContain('Reviewing 1 of 23 changed files, since ccccccc.')
+  expect(spansOf(view(run))).toContainEqual({ text: 'ccccccc', dimColor: true, href: `https://github.com/o/r/commit/${OLD}` })
 })
 
 test('board view: heading, counts and warnings, sections with counts, then what describes the run', () => {
   const run = onBoard({ pr: { ...base().pr, mergeableState: 'dirty' }, baseAheadCount: 2 })
   const t = textOf(run)
   expect(t).toContain('o/r#1 — Fix the parser')
+  const spans = spansOf(view(run))
+  expect(spans[0]).toEqual({ text: 'o/r#1', bold: true, href: 'https://github.com/o/r/pull/1' })
+  expect(spans).toContainEqual({ text: 'b.go:5', href: `https://github.com/o/r/blob/${HEAD}/b.go?plain=1#L5` })
   expect(t).toContain('2 recommended (1 critical) · 1 other · 2 not posting · 2 follow-ups')
   expect(t).toContain('⚠ This PR has merge conflicts with main.')
   // The findings come before the run's shape, lenses and merge notes.
@@ -236,6 +241,10 @@ test('board view: follow-up items with their verdict, thread state, and selectio
   expect(t).toContain('▸ P1\n◐ partial\na.go:3\nfix the parser\n→ half done; fixed in def4567; thread unresolved, outdated')
   expect(t).toContain('▸ P2\n? unverifiable\nreview summary\nadd tests\n→ no tests found')
   expect(keysOf(run)).toEqual(expect.arrayContaining(['sel-P1', 'more-P1', 'sel-P2']))
+  const spans = spansOf(view(run))
+  expect(spans).toContainEqual({ text: 'a.go:3', href: 'https://github.com/o/r/pull/1#discussion_r7' })
+  expect(spans).toContainEqual({ text: 'def4567', dimColor: true, href: 'https://github.com/o/r/commit/def4567' })
+  expect(spans).toContainEqual({ text: 'c.go:1', dimColor: true, href: 'https://github.com/o/r/pull/1#discussion_r9' })
   const fu = followUp({ reviewedCommit: '', threadCount: 3, items: [
     { id: 'P1', threadId: 'T1', ask: 'a', status: 'addressed', evidence: 'e' },
     { id: 'P2', threadId: 'T2', ask: 'b', status: 'not_addressed', evidence: 'e' },
@@ -831,7 +840,8 @@ test('/review-pr opens the pane without the keys, and the pane follows the run (
   expect(await ui.find({ type: 'Text', text: /No review in progress/ })).toBeDefined()
   await $.command.run(RUN_REVIEW)
   await clock.settle()
-  expect(await ui.find({ type: 'Text', text: /^o\/r#1 — Fix the parser$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /— Fix the parser$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Link', text: 'o/r#1' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^Running 8 lenses… 0 of 8$/ })).toBeDefined()
   // Unasked: no focus, so typing meant for the prompt never presses the pane's keys.
   expect(w.opened).toEqual([{ id: 'pr-review', title: 'PR review' }])

@@ -269,7 +269,8 @@ test('a dismissed finding stays dismissed on the next run; a follow-up with noth
   await $.command.run(REVIEW)
   await clock.settle()
   expect(w.spawns.length).toBe(spawned)
-  expect(await ui.find({ type: 'Text', text: 'Reviewed 0 of 2 changed files, since aaaaaaa.' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Reviewed 0 of 2 changed files, since' })).toBeDefined()
+  expect(await ui.find({ type: 'Link', text: 'aaaaaaa' })).toBeDefined()
 
   // Review everything: a full run; the same finding is matched to the dismissed one and stays out.
   await ui.press({ key: 'review-everything' })

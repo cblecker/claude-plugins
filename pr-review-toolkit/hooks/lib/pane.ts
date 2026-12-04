@@ -7,6 +7,7 @@ import { orderedCandidates } from './synthesis'
 import { totals } from './record'
 import { emptyPlan, postingBlockers, submittedEvent } from './posting'
 import { clean } from './text'
+import { blobUrl, commitUrl, prUrl, threadUrl } from './links'
 
 // The review pane, as pure code: the view of a run as a plain element spec, drawn with
 // a surface's element table (drawView, each Button and Input wired by key to handlers
@@ -21,8 +22,8 @@ import { clean } from './text'
 export type Tone = 'error' | 'warning' | 'success'
 type Flow = { wrap?: 'truncate-end' | 'truncate-start'; maxLines?: number }
 export type TextStyle = { bold?: true; dimColor?: true; italic?: true; color?: Tone } & Flow
-// One run of a Line, in its own style.
-export type Span = { text: string; bold?: true; dimColor?: true; color?: Tone }
+// One run of a Line, in its own style; with href, a link (one the mod built, never review text).
+export type Span = { text: string; bold?: true; dimColor?: true; color?: Tone; href?: string }
 export type ViewNode =
   | { type: 'Box'; props: { flexDirection: 'row' | 'column'; gap?: number; paddingLeft?: number; marginTop?: number; flexWrap?: 'wrap'; width?: number; flexShrink?: number }; children: ViewNode[] }
   | { type: 'Text'; props: TextStyle; text: string }
@@ -78,10 +79,15 @@ const row = (children: (ViewNode | null)[], props: Partial<Extract<ViewNode, { t
   ({ type: 'Box', props: { flexDirection: 'row', gap: 1, ...props }, children: children.filter((c): c is ViewNode => c !== null) })
 const text = (value: string, style: TextStyle = {}): ViewNode => ({ type: 'Text', props: style, text: clean(value) })
 const dim = (value: string, flow: Flow = {}): ViewNode => text(value, { dimColor: true, ...flow })
+const faint = { dimColor: true } as const
 const warn = (value: string): ViewNode => text('⚠ ' + oneLine(value), { color: 'warning' })
 // What stopped the run or a post.
 const fail = (value: string): ViewNode => text('⚠ ' + oneLine(value), { color: 'error' })
-const span = (value: string, style: Omit<Span, 'text'> = {}): Span => ({ text: oneLine(value), ...style })
+const span = (value: string, { href, ...style }: Omit<Span, 'text'> = {}): Span => ({ text: oneLine(value), ...style, ...(href ? { href } : {}) })
+// The mod's own fixed words between spans, kept as written (span trims its text).
+const joint = (value: string, style: Omit<Span, 'text' | 'href'> = {}): Span => ({ text: value, ...style })
+// A short commit SHA, linked to the commit.
+const shaSpan = (run: RunState, sha: string, style: Omit<Span, 'text' | 'href'> = {}): Span => span(sha.slice(0, 7), { ...style, href: commitUrl(run.pr, sha) })
 // The spans on one line, `sep` between them.
 const line = (spans: (Span | null)[], sep = ' ', props: Flow = {}): ViewNode =>
   ({ type: 'Line', props, spans: spans.filter((s): s is Span => s !== null).flatMap((s, i) => (i ? [{ text: sep }, s] : [s])) })
@@ -146,7 +152,13 @@ export function drawView(E: Elements[RenderSurface], node: ViewNode, on: ViewHan
     switch (n.type) {
       case 'Box': return E.Box({ ...n.props, children: n.children.map(draw).filter((c): c is RenderNode => c !== null) })
       case 'Text': { const parts = textChunks(n.text); return E.Text({ ...n.props, children: parts.length === 1 ? parts[0] : parts }) }
-      case 'Line': return E.Text({ ...n.props, children: n.spans.map(({ text: value, ...style }) => (Object.keys(style).length ? E.Text({ ...style, children: value }) : value)) })
+      case 'Line': return E.Text({
+        ...n.props,
+        children: n.spans.map(({ text: value, href, ...style }) => {
+          const styled = Object.keys(style).length ? E.Text({ ...style, children: value }) : value
+          return href ? E.Link({ href, children: styled }) : styled
+        }),
+      })
       case 'Progress': return E.Progress(n.props)
       case 'Markdown': {
         const key = n.props.key
@@ -181,7 +193,7 @@ function rule(title: string, columns: number): ViewNode {
 
 // One line: the handle leads, so a narrow pane cuts the title.
 function heading(run: RunState): ViewNode {
-  return text(`${run.handle} — ${oneLine(run.pr.title)}`, { bold: true, wrap: 'truncate-end' })
+  return line([span(run.handle, { bold: true, href: prUrl(run.pr) }), span(`— ${oneLine(run.pr.title)}`, { bold: true })], ' ', { wrap: 'truncate-end' })
 }
 
 const SEVERITY_STYLE: Record<Severity, Omit<Span, 'text'>> = { critical: { color: 'error', bold: true }, important: { color: 'warning' }, suggestion: { dimColor: true } }
@@ -350,7 +362,7 @@ const CHECK_TAG: Record<string, string> = { moved: ' (line corrected)', missing:
 // The candidates as they land, before grouping, one line each: id, severity, place, title, lens.
 function candidateRows(run: RunState): ViewNode[] {
   return orderedCandidates(run).map((c) => line([
-    span(c.id), severitySpan(c.severity), span(where(c.path, c.line)), span(oneLine(c.title, 200)),
+    span(c.id), severitySpan(c.severity), span(where(c.path, c.line), { href: blobUrl(run.pr, c.path, c.line) }), span(oneLine(c.title, 200)),
     span(`— ${c.lens}${c.check ? CHECK_TAG[c.check.quote] ?? '' : ''}`, { dimColor: true }),
   ], ' ', { wrap: 'truncate-end' }))
 }
@@ -393,10 +405,15 @@ function progressView(run: RunState, now: number, columns: number): ViewNode {
   const hasSlots = Object.keys(run.slots).length > 0
   return column([
     heading(run),
-    followUp ? dim(followUp.reviewedCommit
-      ? `Follow-up review: you reviewed ${followUp.reviewedCommit.slice(0, 7)} on ${followUp.reviewedAt.slice(0, 10)} (${followUp.reviewState}).`
-      : `Follow-up review of your ${plural(followUp.threads.length, 'thread', 'threads')}.`) : null,
-    run.scope.mode === 'delta' ? dim(`Reviewing ${run.scope.files.length} of ${run.scope.totalFiles} changed files, since ${run.scope.from.slice(0, 7)}.`) : null,
+    followUp ? (followUp.reviewedCommit
+      ? line([
+        joint('Follow-up review: you reviewed ', faint), shaSpan(run, followUp.reviewedCommit, faint),
+        joint(` on ${oneLine(followUp.reviewedAt.slice(0, 10))} (${oneLine(followUp.reviewState)}).`, faint),
+      ], '')
+      : dim(`Follow-up review of your ${plural(followUp.threads.length, 'thread', 'threads')}.`)) : null,
+    run.scope.mode === 'delta'
+      ? line([joint(`Reviewing ${run.scope.files.length} of ${run.scope.totalFiles} changed files, since `, faint), shaSpan(run, run.scope.from, faint), joint('.', faint)], '')
+      : null,
     stageProgress(run),
     // The agent rows name the lenses once there are any.
     names.length && !hasSlots ? dim(`Lenses: ${names.join(', ')}`) : null,
@@ -441,16 +458,21 @@ function shapeLine(board: Board): string {
 // place; then the ask and the verdict's evidence, whole and with an input once opened.
 function followUpLine(run: RunState, item: FollowUpItem): ViewNode {
   const place = item.threadId ? where(item.path, item.line) || 'thread' : 'review summary'
+  const placeHref = item.threadId ? threadUrl(run.pr, item.commentId) : prUrl(run.pr)
   const state = [resolvedWord(item.isResolved), item.isOutdated ? 'outdated' : ''].filter(Boolean)
-  const evidence = `→ ${oneLine(item.evidence)}`
-    + (item.fixedIn ? `; fixed in ${oneLine(item.fixedIn)}` : '')
-    + (item.threadId && state.length ? `; thread ${state.join(', ')}` : '')
+  // `fixedIn` is the verifier's text: a link only when it is a bare commit SHA.
+  const evidence = [
+    span(`→ ${oneLine(item.evidence)}`, faint),
+    item.fixedIn ? joint('; fixed in ', faint) : null,
+    item.fixedIn ? span(oneLine(item.fixedIn), { ...faint, href: commitUrl(run.pr, item.fixedIn.trim()) }) : null,
+    item.threadId && state.length ? joint(`; thread ${state.join(', ')}`, faint) : null,
+  ]
   const open = shown(run, item.id)
   return column([
-    row([fixed(selectBox(run, item.id)), fixed(toggle(run, item.id)), fixed(line([FOLLOW_UP[item.status] ?? FOLLOW_UP.unverifiable])), text(oneLine(place), { wrap: 'truncate-start' })]),
+    row([fixed(selectBox(run, item.id)), fixed(toggle(run, item.id)), fixed(line([FOLLOW_UP[item.status] ?? FOLLOW_UP.unverifiable])), line([span(place, { href: placeHref })], ' ', { wrap: 'truncate-start' })]),
     column([
       text(oneLine(item.ask), { bold: true }),
-      dim(evidence, open ? {} : { maxLines: 2 }),
+      line(evidence, '', open ? {} : { maxLines: 2 }),
       open ? askInput(item.id) : null,
     ], { paddingLeft: 4 }),
   ], { marginTop: 1 })
@@ -461,11 +483,14 @@ function followUpSection(run: RunState, board: Board, columns: number): ViewNode
   if (!f) return null
   const login = run.reviewerLogin ? ` (@${run.reviewerLogin})` : ''
   const header = f.reviewedCommit
-    ? `Follow-up review — you${login} reviewed ${f.reviewedCommit.slice(0, 7)} on ${f.reviewedAt.slice(0, 10)} (${f.reviewState})${f.commitsSince != null ? `; ${plural(f.commitsSince, 'commit', 'commits')} since` : ''}.`
-    : `Follow-up review — you opened ${plural(f.threadCount, 'thread', 'threads')}; no reviewed commit is known.`
+    ? line([
+      joint(`Follow-up review — you${clean(login)} reviewed `), shaSpan(run, f.reviewedCommit),
+      joint(` on ${oneLine(f.reviewedAt.slice(0, 10))} (${oneLine(f.reviewState)})${f.commitsSince != null ? `; ${plural(f.commitsSince, 'commit', 'commits')} since` : ''}.`),
+    ], '')
+    : text(`Follow-up review — you opened ${plural(f.threadCount, 'thread', 'threads')}; no reviewed commit is known.`)
   return column([
     rule(`Follow-up (${f.items.length})`, columns),
-    text(header),
+    header,
     ...f.items.map((item) => followUpLine(run, item)),
   ], { marginTop: 1 })
 }
@@ -480,12 +505,17 @@ export function toggleDetails(run: RunState | null, id: string): RunState | null
 }
 
 // Why an item covered by a thread is not posting.
-function coveredBy(item: BoardItem): string {
+function coveredBy(run: RunState, item: BoardItem): Span[] {
   const o = item.existingReviewOverlap
   const state = resolvedWord(o?.isResolved)
   const place = o?.threadPath ? where(o.threadPath, o.threadLine) : where(item.location?.path, item.location?.line)
   const whose = item.followUpItemId ? 'your thread' : o?.threadAuthor ? `@${o.threadAuthor} thread` : 'a thread'
-  return `Covered by ${whose}${place ? ` on ${place}` : ''}${state ? `, ${state}` : ''}.`
+  return [
+    span(`Covered by ${whose}`, faint),
+    place ? joint(' on ', faint) : null,
+    place ? span(place, { ...faint, href: threadUrl(run.pr, o?.commentId) }) : null,
+    joint(`${state ? `, ${state}` : ''}.`, faint),
+  ].filter((s): s is Span => s !== null)
 }
 
 // Every finding has one shape, wherever it sits. Its first row holds what is short: the
@@ -501,6 +531,7 @@ function findingItem(run: RunState, item: BoardItem, placement: Placement, cover
       : button(`restore-${item.id}`, 'restore', { dimColor: true })
   const open = shown(run, item.id)
   const place = where(item.location?.path, item.location?.line)
+  const placeHref = item.location ? blobUrl(run.pr, item.location.path, item.location.line) : undefined
   const narrowed = item.refutation?.tightenedClaim
   const teaser: Flow = open ? {} : { maxLines: 2 }
   const meta = [
@@ -509,7 +540,7 @@ function findingItem(run: RunState, item: BoardItem, placement: Placement, cover
     changedTag(item) ? span(changedTag(item), { dimColor: true }) : null,
     inFlight(run.groups.find((g) => g.id === item.id)) ? span('being challenged…') : null,
   ]
-  const why = covered ? coveredBy(item) : placement !== 'recommended' && item.routingNote ? oneLine(item.routingNote) : ''
+  const why = covered ? line(coveredBy(run, item), '') : placement !== 'recommended' && item.routingNote ? dim(oneLine(item.routingNote)) : null
   const tag = covered ? null : overlapTag(item)
   const body = details(item)
   const moves = [
@@ -518,7 +549,7 @@ function findingItem(run: RunState, item: BoardItem, placement: Placement, cover
     challengeControl(run, item),
   ]
   return column([
-    row([fixed(primary), fixed(toggle(run, item.id)), fixed(line([severitySpan(item.severity)])), place ? text(oneLine(place), { wrap: 'truncate-start' }) : null]),
+    row([fixed(primary), fixed(toggle(run, item.id)), fixed(line([severitySpan(item.severity)])), place ? line([span(place, { href: placeHref })], ' ', { wrap: 'truncate-start' }) : null]),
     column([
       text(oneLine(item.title), { bold: true }),
       narrowed ? text(`Narrowed to: ${oneLine(narrowed)}`, { italic: true, ...teaser })
@@ -526,7 +557,7 @@ function findingItem(run: RunState, item: BoardItem, placement: Placement, cover
       flagLine(item),
       tag ? text(tag) : null,
       meta.some(Boolean) ? line(meta, ' · ') : null,
-      why ? dim(why) : null,
+      why,
       open && body ? markdown(`details-${item.id}`, body) : null,
       open && moves.some(Boolean) ? row(moves, { gap: 2, flexWrap: 'wrap' }) : null,
       open ? askInput(item.id) : null,
@@ -564,7 +595,7 @@ function boardView(run: RunState, opts: Required<ViewOptions>): ViewNode {
     mergeConflict(run),
     ...board.reviewMeta.warnings.map(warn),
     caveat ? warn(caveat) : null,
-    delta ? row([text(`Reviewed ${delta.files.length} of ${delta.totalFiles} changed files, since ${delta.from.slice(0, 7)}.`), deliberate('review-everything', 'Review everything')], { gap: 2, flexWrap: 'wrap' }) : null,
+    delta ? row([line([joint(`Reviewed ${delta.files.length} of ${delta.totalFiles} changed files, since `), shaSpan(run, delta.from), joint('.')], ''), deliberate('review-everything', 'Review everything')], { gap: 2, flexWrap: 'wrap' }) : null,
     followUpSection(run, board, opts.columns),
     column([
       rule(`Recommended to post (${board.recommendedToPost.length})`, opts.columns),

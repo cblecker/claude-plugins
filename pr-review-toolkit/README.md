@@ -162,6 +162,10 @@ refuter's reasoning and counter-quote, a suggested fix), the controls that move
 or challenge it, and an input to ask about it. Follow-up items open the same
 way.
 
+The PR in the heading, each location, each existing thread and each commit
+SHA links to GitHub; a location opens the file at the reviewed commit. Links
+in review text are never opened from the pane.
+
 | Control | What it does |
 | --- | --- |
 | `[x]` | Select a recommended finding or a follow-up item |
