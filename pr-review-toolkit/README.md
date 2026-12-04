@@ -39,8 +39,8 @@ If you review PRs often, wrap this in a shell function that takes a PR URL.
 
 - `/review-pr` reviews the PR the current checkout is at. It is refused while
   another review is being made or posted.
-- `/review-board` opens the review pane, or focuses it. On a terminal too
-  narrow to draw the pane, the toast that says so points here.
+- `/review-board` opens the review pane, or focuses it. On a terminal too narrow
+  to draw the pane, the toast that says so points here.
 
 ## Skills
 
@@ -50,11 +50,11 @@ If you review PRs often, wrap this in a shell function that takes a PR URL.
 /pr-review-toolkit:address-pr-feedback [--interactive]
 ```
 
-Systematically collect, analyze, score, and address pull request review
-feedback from the current branch's PR. After implementing changes, drafts
-reply comments and posts them to GitHub with per-reply user approval. By
-default it fetches the review comments of the current branch's PR; use
-`--interactive` to paste feedback items instead.
+Systematically collect, analyze, score, and address pull request review feedback
+from the current branch's PR. After implementing changes, drafts reply comments
+and posts them to GitHub with per-reply user approval. By default it fetches the
+review comments of the current branch's PR; use `--interactive` to paste
+feedback items instead.
 
 ## How a review runs
 
@@ -71,33 +71,33 @@ default it fetches the review comments of the current branch's PR; use
 board → Draft → Claude drafts → preview → Post
 ```
 
-Each step is driven by an event (the command, an agent's end, a timer), never
-by one long hook. Agents report only through the mod's deposit tools, which
+Each step is driven by an event (the command, an agent's end, a timer), never by
+one long hook. Agents report only through the mod's deposit tools, which
 validate what they send and answer `accepted` or what to fix; their final
 reports are consumed by the mod, so none reaches the conversation. An agent that
 ends without an accepted report is named on the board as missing coverage.
 
 ### Lenses
 
-| Lens | Runs when |
-| --- | --- |
-| code-reviewer | Always; the only lens that reads the project's CLAUDE.md |
-| silent-failure-hunter | Error handling, retries, fallbacks |
-| pr-test-analyzer | Functional code that should have tests |
-| comment-analyzer | Docs, comments, docstrings |
-| type-design-analyzer | Type definitions in typed languages |
-| security-reviewer | Auth, crypto, tokens, input at trust boundaries |
-| api-compat-reviewer | Public APIs, exports, schemas |
-| concurrency-reviewer | Locks, channels, async, parallel code |
+| Lens                  | Runs when                                                |
+| --------------------- | -------------------------------------------------------- |
+| code-reviewer         | Always; the only lens that reads the project's CLAUDE.md |
+| silent-failure-hunter | Error handling, retries, fallbacks                       |
+| pr-test-analyzer      | Functional code that should have tests                   |
+| comment-analyzer      | Docs, comments, docstrings                               |
+| type-design-analyzer  | Type definitions in typed languages                      |
+| security-reviewer     | Auth, crypto, tokens, input at trust boundaries          |
+| api-compat-reviewer   | Public APIs, exports, schemas                            |
+| concurrency-reviewer  | Locks, channels, async, parallel code                    |
 
-The personas are in `lenses/`; `lenses/UPSTREAM.json` records the upstream
-file each derives from, and a weekly check fails when one changes. A selection
-that fails runs every lens, and the pane says so.
+The personas are in `lenses/`; `lenses/UPSTREAM.json` records the upstream file
+each derives from, and a weekly check fails when one changes. A selection that
+fails runs every lens, and the pane says so.
 
 ### Findings and challenges
 
-A lens reports each finding with its location, the exact code there (`quote`),
-a severity, the claim, the concrete situation in which it bites, and what would
+A lens reports each finding with its location, the exact code there (`quote`), a
+severity, the claim, the concrete situation in which it bites, and what would
 make it not a problem. There is no confidence score. Code then looks the quote
 up in the file at the head: a quote a few lines away corrects the line, and a
 quote that is nowhere marks the finding as unanchored. A line outside the PR
@@ -105,18 +105,17 @@ diff is tagged, since it cannot carry a line comment.
 
 Refuters get each critical and important finding's location, quote, claim and
 failure scenario, not the finder's argument, and try to disprove it. Their
-verdict is refuted, narrowed, survived or unverifiable. A refutation counts
-only with a counter-quote that code finds in the file; without one it is
-contested.
+verdict is refuted, narrowed, survived or unverifiable. A refutation counts only
+with a counter-quote that code finds in the file; without one it is contested.
 
 Routing follows one rule: a refuter's word alone never moves a finding down.
 
-| Verdict | critical | important | suggestion |
-| --- | --- | --- | --- |
-| survived, narrowed | Recommended | Recommended | Other |
-| contested, unverifiable, challenge failed | Recommended, flagged | Other, flagged | Other |
-| refuted (counter-quote found) | Other, flagged | Not posting | Not posting |
-| not challenged | Recommended, flagged | Other | Other |
+| Verdict                                   | critical             | important      | suggestion  |
+| ----------------------------------------- | -------------------- | -------------- | ----------- |
+| survived, narrowed                        | Recommended          | Recommended    | Other       |
+| contested, unverifiable, challenge failed | Recommended, flagged | Other, flagged | Other       |
+| refuted (counter-quote found)             | Other, flagged       | Not posting    | Not posting |
+| not challenged                            | Recommended, flagged | Other          | Other       |
 
 A refuter may rate a finding higher; a lower rating shows only with a
 counter-quote, and never takes away a critical's handling. An existing thread
@@ -128,10 +127,10 @@ Not posting item shows why and can be restored.
 ## Follow-up reviews
 
 On a PR you reviewed before (your last review on GitHub, else the head of the
-last run in which you posted or dismissed something), the lenses review only
-the PR files whose content changed since then. A rebased branch still gets a
-delta while the old commit can be read. The board says what it reviewed and
-offers **Review everything**. When nothing changed, no lens runs.
+last run in which you posted or dismissed something), the lenses review only the
+PR files whose content changed since then. A rebased branch still gets a delta
+while the old commit can be read. The board says what it reviewed and offers
+**Review everything**. When nothing changed, no lens runs.
 
 The follow-up verifier checks each of your earlier threads and review-summary
 asks against the head, and the board lists one verdict per ask (`P1`..). A
@@ -151,35 +150,34 @@ control that opens its transcript), the candidates as they arrive, and each
 finding's challenge.
 
 The board leads with the counts, the actions and any warnings, then your
-follow-up items, Recommended (selected to post), Other findings, Not posting
-and positive observations. It closes with what describes the run: the PR's
-shape, the lenses, and the agents with their tokens, cost and time. Every
-finding has the same shape: its severity and location, its title, two lines of
-its claim (or what a challenge narrowed it to), its flags, its verdict and
-lens, and why it sits where it does. Opening it with its `▸ F1` toggle shows
-its details (the quoted code, the claim and failure scenario beside the
-refuter's reasoning and counter-quote, a suggested fix), the controls that move
-or challenge it, and an input to ask about it. Follow-up items open the same
-way.
+follow-up items, Recommended (selected to post), Other findings, Not posting and
+positive observations. It closes with what describes the run: the PR's shape,
+the lenses, and the agents with their tokens, cost and time. Every finding has
+the same shape: its severity and location, its title, two lines of its claim (or
+what a challenge narrowed it to), its flags, its verdict and lens, and why it
+sits where it does. Opening it with its `▸ F1` toggle shows its details (the
+quoted code, the claim and failure scenario beside the refuter's reasoning and
+counter-quote, a suggested fix), the controls that move or challenge it, and an
+input to ask about it. Follow-up items open the same way.
 
-The PR in the heading, each location, each existing thread and each commit
-SHA links to GitHub; a location opens the file at the reviewed commit. Links
-in review text are never opened from the pane.
+The PR in the heading, each location, each existing thread and each commit SHA
+links to GitHub; a location opens the file at the reviewed commit. Links in
+review text are never opened from the pane.
 
-| Control | What it does |
-| --- | --- |
-| `[x]` | Select a recommended finding or a follow-up item |
-| `▸ F1` | Open or close an item: its details, its other controls and its Ask input |
-| promote / demote | Move a finding between Recommended and Other; your placement stands when a challenge re-routes it. Demote is on an opened finding |
-| dismiss / restore | Move a finding to Not posting (remembered for this PR) or back. Dismiss is on an opened finding |
-| challenge | On an opened finding: run a refuter on it now; its old verdict stays until a new one lands |
-| Skip challenges | While refuters run: stop them and route with what landed |
-| Ask Claude | Send a question about one item to Claude |
-| Too picky | Demote every non-critical recommendation not changed since your last review |
-| Draft N selected | Ask Claude for comments on the selection |
-| Approve without comments | Preview an approval with nothing else (not on your own PR) |
-| Review everything | On a delta-first follow-up: a full review |
-| Cancel review | Stop the run and its agents (not while posting) |
+| Control                  | What it does                                                                                                                      |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `[x]`                    | Select a recommended finding or a follow-up item                                                                                  |
+| `▸ F1`                   | Open or close an item: its details, its other controls and its Ask input                                                          |
+| promote / demote         | Move a finding between Recommended and Other; your placement stands when a challenge re-routes it. Demote is on an opened finding |
+| dismiss / restore        | Move a finding to Not posting (remembered for this PR) or back. Dismiss is on an opened finding                                   |
+| challenge                | On an opened finding: run a refuter on it now; its old verdict stays until a new one lands                                        |
+| Skip challenges          | While refuters run: stop them and route with what landed                                                                          |
+| Ask Claude               | Send a question about one item to Claude                                                                                          |
+| Too picky                | Demote every non-critical recommendation not changed since your last review                                                       |
+| Draft N selected         | Ask Claude for comments on the selection                                                                                          |
+| Approve without comments | Preview an approval with nothing else (not on your own PR)                                                                        |
+| Review everything        | On a delta-first follow-up: a full review                                                                                         |
+| Cancel review            | Stop the run and its agents (not while posting)                                                                                   |
 
 Claude reads any item in full with the `get_finding` tool, so a typed question
 about `F3` works without the pane.
@@ -210,18 +208,18 @@ to Claude; Edit returns to the board.
 **Post.** **Post this review** is the sole approval and has no single-key
 shortcut. It posts the preview you were looking at, and refuses if it changed
 since the pane drew it. The mod re-reads the PR first and stops if its head
-moved. Replies post first, then the review, pinned to the reviewed head.
-Posting is cautious about what it cannot confirm: a write that may have gone
-through is never sent again, and the pane tells you to check the PR.
+moved. Replies post first, then the review, pinned to the reviewed head. Posting
+is cautious about what it cannot confirm: a write that may have gone through is
+never sent again, and the pane tells you to check the PR.
 
 ## Resume and recovery
 
 The run's state is saved in the plugin data folder after every change, and a
 pointer to it is kept with the conversation. `claude --resume` brings the board
 back: agents that were running are gone, so the run settles with what they had
-reported. If the checkout is gone or has moved, the board is read-only. A
-review found mid-post ends as "Posting was interrupted; check the PR." and is
-never offered for posting again. `/clear` starts clean. A plugin reload mid-run
+reported. If the checkout is gone or has moved, the board is read-only. A review
+found mid-post ends as "Posting was interrupted; check the PR." and is never
+offered for posting again. `/clear` starts clean. A plugin reload mid-run
 re-arms the engine and reconciles the agents.
 
 Each run also leaves a record in the data folder, one JSON file per stage it
@@ -232,16 +230,16 @@ tokens, cost and time, and the stage timings.
 
 Set in `/config` under the plugin.
 
-| Option | Default | |
-| --- | --- | --- |
+| Option                                     | Default                                                |                                                                                                                                                                                                        |
+| ------------------------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Lens model / Refuter model / Utility model | opus / opus / haiku for selection, sonnet for grouping | An alias or a full id. Aliases resolve as `--model` does, so a gateway's `ANTHROPIC_DEFAULT_*_MODEL` applies. A utility class the session cannot use falls back to the session's model, with a warning |
-| Lens turn cap / Refuter turn cap | 60 / 40 | Most turns an agent takes |
-| Agent deadline (minutes) | 15 | A silent agent is stopped after this long |
-| Challenges per run | 12 | Critical first; 0 turns challenges off |
-| Findings per refuter | 4 | Most findings one refuter takes; a file's findings go together |
-| Inline patch size | 60,000 characters | A larger patch is read per file |
-| Follow-ups review what changed | on | Delta-first follow-ups |
-| Remember findings per PR | on | Per-PR memory |
+| Lens turn cap / Refuter turn cap           | 60 / 40                                                | Most turns an agent takes                                                                                                                                                                              |
+| Agent deadline (minutes)                   | 15                                                     | A silent agent is stopped after this long                                                                                                                                                              |
+| Challenges per run                         | 12                                                     | Critical first; 0 turns challenges off                                                                                                                                                                 |
+| Findings per refuter                       | 4                                                      | Most findings one refuter takes; a file's findings go together                                                                                                                                         |
+| Inline patch size                          | 60,000 characters                                      | A larger patch is read per file                                                                                                                                                                        |
+| Follow-ups review what changed             | on                                                     | Delta-first follow-ups                                                                                                                                                                                 |
+| Remember findings per PR                   | on                                                     | Per-PR memory                                                                                                                                                                                          |
 
 ## Permissions
 
@@ -251,12 +249,14 @@ The mod runs every git and GitHub step itself. Its agents hold only `Read`,
 read only inside the checkout. The `git` tool takes an argument list with no
 shell, and allows only `diff`, `show`, `log`, `blame`, `rev-list --count` and
 `merge-base --is-ancestor`, without options that write a file, read outside the
-checkout, or run another program, and takes paths literally (no globs). The turns the pane starts (Draft, Reword,
-Ask Claude) are ordinary Claude turns under your permission mode.
+checkout, or run another program, and takes paths literally (no globs). The
+turns the pane starts (Draft, Reword, Ask Claude) are ordinary Claude turns
+under your permission mode.
 
-The mod's own git commands are read-only except `git fetch origin
-refs/heads/<base>`, and on a follow-up a fetch of the commit you last
-reviewed, when it is missing. It never touches the working tree or index.
+The mod's own git commands are read-only except
+`git fetch origin refs/heads/<base>`, and on a follow-up a fetch of the commit
+you last reviewed, when it is missing. It never touches the working tree or
+index.
 
 GitHub MCP reads: `get_me`, `list_pull_requests`, and `pull_request_read`
 (`get`, `get_review_comments`, `get_reviews`; `get_comments` for
@@ -280,7 +280,7 @@ claude --plugin-dir ./pr-review-toolkit --worktree '<pr-url>' /review-pr
 ```
 
 Representative runs: a small and a large PR, PRs with and without existing
-threads, the same concern from two lenses, a PR you reviewed before (delta,
-then Review everything), a rebased PR, your own PR, a merge-conflicted PR, a
-finding outside the diff, cancelling in each stage, `--resume` on the board,
-and a run through a model gateway.
+threads, the same concern from two lenses, a PR you reviewed before (delta, then
+Review everything), a rebased PR, your own PR, a merge-conflicted PR, a finding
+outside the diff, cancelling in each stage, `--resume` on the board, and a run
+through a model gateway.

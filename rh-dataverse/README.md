@@ -18,6 +18,6 @@ Available tools:
 
 ### Skills
 
-| Skill | Description |
-|-------|-------------|
+| Skill                                 | Description                                                                                                |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | [rover-people](./skills/rover-people) | Look up Red Hat employees by name, email, or kerberos ID; find managers, direct reports, and org structure |

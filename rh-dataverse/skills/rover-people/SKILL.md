@@ -49,9 +49,9 @@ Call `execute_sql` with the SQL returned from Step 2.
 
 ## Formatting Results
 
-Present single-person results as a card (name, email, title, manager, geo,
-cost center). Present multi-person results as a markdown table. Present org
-chart results as an indented hierarchy.
+Present single-person results as a card (name, email, title, manager, geo, cost
+center). Present multi-person results as a markdown table. Present org chart
+results as an indented hierarchy.
 
 ## Important Notes
 

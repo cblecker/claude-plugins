@@ -8,8 +8,8 @@ description: >-
 
 ## Delivery
 
-Put the whole message in one fenced code block, with a four-backtick fence
-when the message contains a code block. Keep commentary outside the fence.
+Put the whole message in one fenced code block, with a four-backtick fence when
+the message contains a code block. Keep commentary outside the fence.
 
 Write each paragraph and list item on a single line; Slack keeps every newline.
 
@@ -18,16 +18,16 @@ pasting, select it and press Cmd+Shift+F (Ctrl+Shift+F on Windows/Linux).
 
 ## Syntax
 
-| Want | Write | Not |
-|------|-------|-----|
-| Bold | `*text*` | `**text**` |
-| Italic | `_text_` | `*text*` |
-| Strikethrough | `~text~` | `~~text~~` |
-| Code block | triple backticks on their own lines | a language tag |
-| Quote | `>` at the start of each line | |
-| Link | `[text](https://example.com)` or a bare URL | |
-| Bulleted list | lines starting with `-` | nested lists |
-| Numbered list | lines starting with `1.`, `2.` | |
+| Want          | Write                                       | Not            |
+| ------------- | ------------------------------------------- | -------------- |
+| Bold          | `*text*`                                    | `**text**`     |
+| Italic        | `_text_`                                    | `*text*`       |
+| Strikethrough | `~text~`                                    | `~~text~~`     |
+| Code block    | triple backticks on their own lines         | a language tag |
+| Quote         | `>` at the start of each line               |                |
+| Link          | `[text](https://example.com)` or a bare URL |                |
+| Bulleted list | lines starting with `-`                     | nested lists   |
+| Numbered list | lines starting with `1.`, `2.`              |                |
 
 Put identifiers and literal `*`, `_`, `~` characters in inline code.
 

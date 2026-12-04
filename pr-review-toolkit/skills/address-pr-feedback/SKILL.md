@@ -16,6 +16,7 @@ review feedback, then post reply comments to GitHub.
 
 Branch context, collected at invocation:
 
+<!-- prettier-ignore -->
 - Current branch: !`git branch --show-current`
 - Remote mainline lookup: !`bash -c 'out=$(git ls-remote --symref origin HEAD 2>&1); printf "%s\nexit_status:%s\n" "$out" $?'`
 - Cached mainline fallback: !`git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || echo none`
@@ -25,20 +26,21 @@ Branch context, collected at invocation:
 default-branch rename):
 
 - `exit_status:0` → the mainline is the branch name in the
-  `ref: refs/heads/<branch>` line. If no such line exists, display "Error:
-  Could not determine the mainline branch." and stop execution.
-- Non-zero exit status with a transport-level connectivity error in the
-  output ("Could not resolve host", "Connection refused", "Connection timed
-  out", "Network is unreachable", "Operation timed out") → use the cached
-  mainline fallback, stripping the `origin/` prefix; if it shows `none`,
-  display the error above and stop. "unable to access" qualifies only when
-  paired with such a transport cause — with an HTTP status (401, 403, etc.)
-  it is an authentication failure, not connectivity.
+  `ref: refs/heads/<branch>` line. If no such line exists, display "Error: Could
+  not determine the mainline branch." and stop execution.
+- Non-zero exit status with a transport-level connectivity error in the output
+  ("Could not resolve host", "Connection refused", "Connection timed out",
+  "Network is unreachable", "Operation timed out") → use the cached mainline
+  fallback, stripping the `origin/` prefix; if it shows `none`, display the
+  error above and stop. "unable to access" qualifies only when paired with such
+  a transport cause — with an HTTP status (401, 403, etc.) it is an
+  authentication failure, not connectivity.
 - Non-zero exit status for any other reason (authentication, invalid remote,
-  configuration) → fail closed: display the captured git error and stop. A
-  stale cached branch must not become authoritative for this safety check
+  configuration) → fail closed: display the captured git error and stop. A stale
+  cached branch must not become authoritative for this safety check
 - If the current branch matches the mainline branch:
-  - Display: "Error: You're on the mainline branch. Please checkout a feature branch and retry this skill."
+  - Display: "Error: You're on the mainline branch. Please checkout a feature
+    branch and retry this skill."
   - Stop execution
 
 **Then ensure plan mode is active:**
@@ -56,20 +58,20 @@ Check if the argument contains `--interactive`. If it does, use the
 ### Auto-Fetch Path (Default)
 
 1. **Detect PR from current branch:**
-   - Run `git remote get-url origin` and extract owner/repo
-     (strip protocol prefix, `.git` suffix, and hosting domain)
+   - Run `git remote get-url origin` and extract owner/repo (strip protocol
+     prefix, `.git` suffix, and hosting domain)
    - Run `git branch --show-current` to get the branch name
    - Determine if this is a fork workflow:
-     - Run `git remote get-url upstream 2>/dev/null` — if it succeeds, this is
-       a fork workflow; extract the upstream owner/repo
+     - Run `git remote get-url upstream 2>/dev/null` — if it succeeds, this is a
+       fork workflow; extract the upstream owner/repo
    - Find the open PR:
      - Fork workflow: use `list_pull_requests` with `state: "open"` and
        `head: "<fork-owner>:<branch>"`, scoped to the upstream owner/repo
      - Non-fork workflow: use `list_pull_requests` with `state: "open"` and
        `head: "<owner>:<branch>"`, scoped to the owner/repo
-   - If no PR found, display:
-     "Error: No open PR found for branch `<branch>`. Push and open a PR first,
-     or use `--interactive` to paste feedback manually."
+   - If no PR found, display: "Error: No open PR found for branch `<branch>`.
+     Push and open a PR first, or use `--interactive` to paste feedback
+     manually."
    - Stop execution if no PR found
 
 2. **Fetch all comments** using `pull_request_read` on the found PR:
@@ -83,8 +85,8 @@ Check if the argument contains `--interactive`. If it does, use the
 3. **Normalize** each comment into a structured item:
    - `text` — comment body
    - `author` — GitHub username
-   - `file` / `line` — file path and line number (inline comments only; null
-     for others)
+   - `file` / `line` — file path and line number (inline comments only; null for
+     others)
    - `commentId` — numeric comment ID (for reply posting)
    - `threadId` — thread node ID (inline comments) or null
    - `type` — `"review"` | `"inline"` | `"conversation"`
@@ -103,9 +105,9 @@ Loop until user says "done":
    - Extract feedback text
    - Extract author (if available)
    - Extract file/line location (if available)
-   - Normalize into structured format with `commentId`, `threadId`, `type`,
-     and `isResolved` fields (set to null if not available from pasted
-     content or the fetched comment data)
+   - Normalize into structured format with `commentId`, `threadId`, `type`, and
+     `isResolved` fields (set to null if not available from pasted content or
+     the fetched comment data)
 3. Acknowledge: "Recorded item [N]: [brief summary]"
 4. Continue loop
 
@@ -113,16 +115,16 @@ Store all items in conversation context.
 
 ## Phase 2: Analysis & Scoring
 
-Before analyzing, **deduplicate related items.** Multiple comments often
-address the same underlying concern (e.g., two reviewers flag the same issue,
-or one reviewer comments on both the declaration and usage of the same
-problem). Group these into a single logical item — track all associated
-`commentId`/`threadId` values, each with its own `isResolved` state, so
-replies can be posted to each thread in Phase 6 and resolution warnings apply
-per target rather than to the group.
+Before analyzing, **deduplicate related items.** Multiple comments often address
+the same underlying concern (e.g., two reviewers flag the same issue, or one
+reviewer comments on both the declaration and usage of the same problem). Group
+these into a single logical item — track all associated `commentId`/`threadId`
+values, each with its own `isResolved` state, so replies can be posted to each
+thread in Phase 6 and resolution warnings apply per target rather than to the
+group.
 
-**For 5 or fewer items**, analyze and score inline — the context is small
-enough that agents add latency without improving quality.
+**For 5 or fewer items**, analyze and score inline — the context is small enough
+that agents add latency without improving quality.
 
 **For 6+ items, launch parallel Sonnet agents** (one per feedback item, or
 batched 3-5 items if many):
@@ -154,15 +156,14 @@ Flag false positives:
 
 **Launch parallel Haiku agents** for scoring (one per item):
 
-Each scoring agent receives the analysis and applies this rubric (0-100
-scale):
+Each scoring agent receives the analysis and applies this rubric (0-100 scale):
 
-| Score | Interpretation |
-|-------|----------------|
-| 0-25 | Invalid: feedback doesn't apply, code doesn't have this issue, or already fixed; may be misunderstanding or based on outdated PR state |
-| 26-50 | Valid but minor: real issue but stylistic preference, nitpick, or low practical impact; not backed by project standards |
-| 51-75 | Important: verified real issue with practical impact; affects functionality or code quality meaningfully |
-| 76-100 | Critical: definitely correct, high impact, affects users or core functionality, or explicitly violates CLAUDE.md/standards |
+| Score  | Interpretation                                                                                                                         |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 0-25   | Invalid: feedback doesn't apply, code doesn't have this issue, or already fixed; may be misunderstanding or based on outdated PR state |
+| 26-50  | Valid but minor: real issue but stylistic preference, nitpick, or low practical impact; not backed by project standards                |
+| 51-75  | Important: verified real issue with practical impact; affects functionality or code quality meaningfully                               |
+| 76-100 | Critical: definitely correct, high impact, affects users or core functionality, or explicitly violates CLAUDE.md/standards             |
 
 **Scoring factors:**
 
@@ -171,8 +172,7 @@ scale):
 - Impact (30%): Practical effect on functionality, users, or code quality
 - Effort (20%): Implementation cost (inverse — lower effort = higher score
   contribution)
-- Guidance backing (10%): Explicitly mentioned in CLAUDE.md or project
-  standards
+- Guidance backing (10%): Explicitly mentioned in CLAUDE.md or project standards
 
 Return score with rationale.
 
@@ -242,15 +242,15 @@ After user approval, execution begins:
 
 ## Phase 6: Reply Posting
 
-After all implementation tasks are complete, iterate over each implemented
-item that has a draft reply.
+After all implementation tasks are complete, iterate over each implemented item
+that has a draft reply.
 
 For each item:
 
-1. Present the draft reply text (generated in Phase 2, refined in Phase 4).
-   For each reply target whose thread is known to be resolved (`isResolved`
-   is true for that specific target), note it: a reply there will stay
-   collapsed and the reviewer may not see it.
+1. Present the draft reply text (generated in Phase 2, refined in Phase 4). For
+   each reply target whose thread is known to be resolved (`isResolved` is true
+   for that specific target), note it: a reply there will stay collapsed and the
+   reviewer may not see it.
 2. Use `AskUserQuestion`:
 
    ```text
@@ -264,8 +264,8 @@ For each item:
 
 3. If "Edit then post" is selected, receive the edited text from the user
 4. For approved replies, post via GitHub MCP:
-   - Inline review comments (type `"inline"`, has `commentId`):
-     use `add_reply_to_pull_request_comment` with the original `commentId`
-     and `pullNumber`
-   - Conversation comments (type `"conversation"` or `"review"`):
-     use `add_issue_comment` on the PR number
+   - Inline review comments (type `"inline"`, has `commentId`): use
+     `add_reply_to_pull_request_comment` with the original `commentId` and
+     `pullNumber`
+   - Conversation comments (type `"conversation"` or `"review"`): use
+     `add_issue_comment` on the PR number

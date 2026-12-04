@@ -23,7 +23,8 @@ SessionStart → git-instructions.sh → stdout (instructions injected as contex
 ### Prerequisite
 
 Set `includeGitInstructions: false` in Claude Code settings to disable built-in
-git instructions. This plugin replaces them with enhanced, project-aware versions.
+git instructions. This plugin replaces them with enhanced, project-aware
+versions.
 
 ### Single Script (`scripts/git-instructions.sh`)
 
@@ -42,12 +43,12 @@ template.
 
 ### Detection
 
-| Detection | Source |
-|-----------|--------|
-| Mainline branch | `git ls-remote --symref origin HEAD`, fallback to local |
-| Conventional commits | commitlint config files, last 10 commits |
-| Fork setup | `git remote get-url upstream` |
-| Kubernetes project | Owner of any remote URL matches `kubernetes` or `kubernetes-*` |
+| Detection            | Source                                                         |
+| -------------------- | -------------------------------------------------------------- |
+| Mainline branch      | `git ls-remote --symref origin HEAD`, fallback to local        |
+| Conventional commits | commitlint config files, last 10 commits                       |
+| Fork setup           | `git remote get-url upstream`                                  |
+| Kubernetes project   | Owner of any remote URL matches `kubernetes` or `kubernetes-*` |
 
 ## Design Decisions
 
@@ -65,13 +66,14 @@ Specific style rules:
 - Use `<example>` tags for code examples (matches built-in)
 - Use `#` headings not `##` for major sections (matches built-in)
 - Preserve the built-in's exact phrasing where possible; only change what we
-  need to (detected mainline branch, MCP tools, conventional commits, fork setup)
+  need to (detected mainline branch, MCP tools, conventional commits, fork
+  setup)
 
 ### Settings conflict detection
 
 Rather than scripted checks for `includeGitInstructions` or env vars, the output
-includes an instruction telling Claude to check its own context for duplicate git
-instructions and warn the user if both built-in and plugin instructions are
+includes an instruction telling Claude to check its own context for duplicate
+git instructions and warn the user if both built-in and plugin instructions are
 present. This keeps detection logic out of the script and lets Claude handle it
 contextually.
 
@@ -81,16 +83,17 @@ Kubernetes projects want AI assistance disclosed on the pull request rather than
 in commit trailers. When any remote is owned by `kubernetes` or a `kubernetes-*`
 org, the script swaps two things:
 
-- The `Assisted-by` trailer is dropped from the commit step, the HEREDOC example,
-  and reinforced with a safety-protocol bullet prohibiting AI attribution
-  trailers
+- The `Assisted-by` trailer is dropped from the commit step, the HEREDOC
+  example, and reinforced with a safety-protocol bullet prohibiting AI
+  attribution trailers
 - The PR section gains an AI usage disclosure requirement, pointing at the
   template's AI usage disclosure field when the repository has one
 
 Detection matches the remote owner rather than the repository name so it covers
-`kubernetes-sigs`, `kubernetes-csi`, and friends. Forks are covered through their
-`upstream` remote. A false positive only makes Claude more conservative (omit a
-trailer, add a disclosure line), so the prefix match is deliberately loose.
+`kubernetes-sigs`, `kubernetes-csi`, and friends. Forks are covered through
+their `upstream` remote. A false positive only makes Claude more conservative
+(omit a trailer, add a disclosure line), so the prefix match is deliberately
+loose.
 
 Owner extraction is one `owner_from_url` helper shared by the fork, fork-owner,
 and Kubernetes detectors. It handles `https://`, `ssh://` (with or without a
@@ -119,18 +122,16 @@ requirement, so it stays unconditional.
 
 ### Host-specific output
 
-The attribution and safety wording is host-neutral: the trailer no longer
-names a Claude model, the session-link rules cite `Claude-Session` and
-`claude.ai` only as examples of what not to add, and the stash rule says
-"agent sessions", so those instructions can be lifted into another agent's
-context (for example a Codex AGENTS.md) without editing. The output as a whole is
-still written for Claude Code: it names the `Bash` tool, `TaskCreate` and
-the `Agent` tool, and the GitHub MCP tools, which another host may not
-expose under those names. Parameterizing or gating those references is a
-separate change.
+The attribution and safety wording is host-neutral: the trailer no longer names
+a Claude model, the session-link rules cite `Claude-Session` and `claude.ai`
+only as examples of what not to add, and the stash rule says "agent sessions",
+so those instructions can be lifted into another agent's context (for example a
+Codex AGENTS.md) without editing. The output as a whole is still written for
+Claude Code: it names the `Bash` tool, `TaskCreate` and the `Agent` tool, and
+the GitHub MCP tools, which another host may not expose under those names.
+Parameterizing or gating those references is a separate change.
 
-Two Claude Code only parts are gated on the environment rather than
-removed:
+Two Claude Code only parts are gated on the environment rather than removed:
 
 - The duplicate-instructions warning (the `includeGitInstructions` prerequisite)
   is emitted only when `CLAUDECODE=1`, which Claude Code sets for hook commands.
@@ -154,8 +155,8 @@ index rather than overwriting.
 
 Current overrides:
 
-| Setting | Value | Reason |
-|---------|-------|--------|
+| Setting                 | Value   | Reason                                                    |
+| ----------------------- | ------- | --------------------------------------------------------- |
 | `branch.autosetupmerge` | `false` | Prevents unintended tracking setup when creating branches |
 
 ### Differences from built-in instructions
@@ -182,10 +183,11 @@ Current overrides:
   `Assisted-by: LLM` form (`Documentation/process/coding-assistants.rst`; the
   earlier `AGENT:MODEL` form was dropped in kernel commit 816d999, August 2026)
 - Session-link trailers (Claude-Session) and the PR-body session link (the
-  claude.ai link the harness attribution guidance asks for) are never added; only
-  the session owner can open it
+  claude.ai link the harness attribution guidance asks for) are never added;
+  only the session owner can open it
 - Signed-off-by safety rule added (AI must never add DCO sign-off)
-- "NEVER commit directly to mainline" safety rule added (upstream has no equivalent)
+- "NEVER commit directly to mainline" safety rule added (upstream has no
+  equivalent)
 - `-u` dropped from the push instruction; the flag errors in the Claude Code
   sandbox (upstream says "Push to remote with -u flag if needed")
 - `gh` usage and the "Other common operations" section dropped in favour of the
@@ -196,8 +198,8 @@ Current overrides:
   it in "Executing actions with care", outside the git instructions)
 - Existing-PR update path and repository PR-template handling added to the PR
   section; upstream supplies these via runtime-injected variables
-  (`REPO_PR_TEMPLATE_CONTEXT_BLOCK`, `gh pr edit` with no selector) that a static
-  hook cannot render
+  (`REPO_PR_TEMPLATE_CONTEXT_BLOCK`, `gh pr edit` with no selector) that a
+  static hook cannot render
 
 ## Upstream Alignment
 
@@ -209,16 +211,16 @@ The upstream source of truth is
 its prose was unchanged between v2.1.126 and v2.1.233 (only template-variable
 plumbing moved). Relevant adjacent fragments and what we did with them:
 
-| Upstream change | Version | Disposition |
-|-----------------|---------|-------------|
-| System Prompt: Shared git stash safety | 2.1.198 | Adopted, condensed into the safety protocol |
-| Executing actions with care — review a broad `git add`, `git status` before discarding work | 2.1.199–2.1.200 | Adopted as two safety-protocol bullets |
-| Agent Prompt: Quick PR creation — repo PR-template context | 2.1.205 | Adopted as a PR-template check in the PR section |
-| Agent Prompt: Quick PR creation — `gh pr edit` with no selector updates the branch's existing PR | 2.1.229 | Adopted as an `update_pull_request` path |
-| Agent Prompt: Quick git commit / Pull request creation hardening | 2.1.229 | Already covered; our instructions carried these rules |
-| Tool Description: Bash (pre-commit skill checks) | 2.1.225 | **Not adopted.** Requires a runtime-rendered list of the session's applicable verify/simplify/code-review skills; a static hook cannot name them, and a generic "run your checks" restatement is weaker than the harness version, which still fires when it applies |
-| Tool Description: PowerShell (git guidance) | 2.1.229 | **Not adopted.** The hook is a bash script emitting HEREDOC examples; PowerShell here-string variants would only matter for a non-bash host that cannot run the hook anyway |
-| Background/forked worktree isolation guidance | 2.1.198–2.1.221 | **Not adopted.** Harness-level session behavior, not repository git workflow |
+| Upstream change                                                                                  | Version         | Disposition                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| System Prompt: Shared git stash safety                                                           | 2.1.198         | Adopted, condensed into the safety protocol                                                                                                                                                                                                                         |
+| Executing actions with care — review a broad `git add`, `git status` before discarding work      | 2.1.199–2.1.200 | Adopted as two safety-protocol bullets                                                                                                                                                                                                                              |
+| Agent Prompt: Quick PR creation — repo PR-template context                                       | 2.1.205         | Adopted as a PR-template check in the PR section                                                                                                                                                                                                                    |
+| Agent Prompt: Quick PR creation — `gh pr edit` with no selector updates the branch's existing PR | 2.1.229         | Adopted as an `update_pull_request` path                                                                                                                                                                                                                            |
+| Agent Prompt: Quick git commit / Pull request creation hardening                                 | 2.1.229         | Already covered; our instructions carried these rules                                                                                                                                                                                                               |
+| Tool Description: Bash (pre-commit skill checks)                                                 | 2.1.225         | **Not adopted.** Requires a runtime-rendered list of the session's applicable verify/simplify/code-review skills; a static hook cannot name them, and a generic "run your checks" restatement is weaker than the harness version, which still fires when it applies |
+| Tool Description: PowerShell (git guidance)                                                      | 2.1.229         | **Not adopted.** The hook is a bash script emitting HEREDOC examples; PowerShell here-string variants would only matter for a non-bash host that cannot run the hook anyway                                                                                         |
+| Background/forked worktree isolation guidance                                                    | 2.1.198–2.1.221 | **Not adopted.** Harness-level session behavior, not repository git workflow                                                                                                                                                                                        |
 
 [ccsp]: https://github.com/Piebald-AI/claude-code-system-prompts
 
