@@ -356,12 +356,18 @@ test('preview view: an item on a thread with no reply target is tagged (R29)', (
 test('preview view: moved line drafts, already-posted entries and the last post error', () => {
   const run = onPreview({
     error: 'Posting stopped: the reply for P1, F1 on the thread on a.go:3 failed: 422 Validation Failed. Nothing was posted. No review was submitted.',
-    plan: plan({ moved: [{ id: 'F2', path: 'b.go', line: 99, reason: 'outside-diff' }, { id: 'F6', path: 'e.go', line: 1, reason: 'diff-unavailable' }], alreadyPosted: ['P3'] }),
+    plan: plan({
+      lineComments: [...plan().lineComments, { id: 'F7', covers: ['F7'], path: 'g.go', line: 40, body: '`g.go:40`: far', subject: 'file' }],
+      moved: [{ id: 'F2', path: 'b.go', line: 99, reason: 'outside-diff' }, { id: 'F6', path: 'e.go', line: 1, reason: 'diff-unavailable' }, { id: 'F7', path: 'g.go', line: 40, reason: 'outside-diff', to: 'file' }],
+      alreadyPosted: ['P3'],
+    }),
   })
   const t = textOf(run)
   expect(t).toContain('⚠ Posting stopped: the reply for P1, F1 on the thread on a.go:3 failed: 422 Validation Failed.')
   expect(t).toContain('F2: b.go:99 is outside the PR diff, so it posts in the review body.')
   expect(t).toContain('F6: the PR diff of e.go could not be read, so e.go:1 posts in the review body.')
+  expect(t).toContain('F7 · file comment on g.go (line 40)')
+  expect(t).toContain('F7: g.go:40 is outside the PR diff, so it posts as a file comment.')
   expect(t).toContain('Left out, already posted: P3.')
   const partly = onPreview({ posted: ['P1', 'F1'] })
   expect(textOf(partly)).toContain('P1, F1 · reply on the thread on a.go:3 — already posted')
@@ -470,7 +476,7 @@ test('the preview draws exactly what posts, for text with bidi and control chara
     { id: 'F2', kind: 'line', path: 'b.go', line: 5, body: DIRTY('line') },
     { id: 'P2', kind: 'body', body: DIRTY('body') },
   ]
-  const plan = planPosting(drafting, cleanDrafts(drafts), { 'a.go': [[1, 4]], 'b.go': [[1, 10]] })
+  const plan = planPosting(drafting, cleanDrafts(drafts), { 'a.go': [], 'b.go': [[1, 10]] })
   const run = acceptDrafts(drafting, drafts, plan).run!
   expect(run.plan).toBe(plan)
   expect(plan.replies[0]!.body).toBe(CLEAN('reply'))

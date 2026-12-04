@@ -64,12 +64,15 @@ export type ReviewEvent = 'COMMENT' | 'REQUEST_CHANGES' | 'APPROVE'
 // exactly it. Each entry posts for `covers` (its draft's id, then the draft's alsoCovers).
 // A reply's thread fields come from the board item it targets; isResolved absent = unknown.
 export type PlannedReply = { id: string; covers: string[]; commentId: number; body: string; threadPath?: string; threadLine?: number; isResolved?: boolean }
-export type PlannedLineComment = { id: string; covers: string[]; path: string; line: number; body: string }
-// A line draft posted in the review body instead: its line is outside the PR diff, or the
-// diff could not be read, so the anchor is unknown.
-export type MovedDraft = { id: string; path: string; line: number; reason: 'outside-diff' | 'diff-unavailable' }
+// subject 'file': posted on the file, not the line (its line is outside the PR diff of a
+// file the PR changes); the body names the line.
+export type PlannedLineComment = { id: string; covers: string[]; path: string; line: number; body: string; subject?: 'file' }
+// A line draft not posted on its line: its line is outside the PR diff, or the diff could
+// not be read, so the anchor is unknown. to 'file': it posts as a file comment; otherwise
+// in the review body.
+export type MovedDraft = { id: string; path: string; line: number; reason: 'outside-diff' | 'diff-unavailable'; to?: 'file' }
 // headSha/mergeBase: the range the anchors were checked against. body: the review body as it
-// posts (body drafts and moved line drafts, in draft order); bodyCovers: the ids it posts for.
+// posts (body drafts and line drafts moved to it, in draft order); bodyCovers: the ids it posts for.
 // alreadyPosted: ids whose drafts were left out because they had posted already.
 export type PostingPlan = {
   headSha: string; mergeBase: string

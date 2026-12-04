@@ -611,7 +611,7 @@ function draftingView(run: RunState): ViewNode {
 }
 
 const lineHeader = (c: PlannedLineComment, posted: boolean): string =>
-  `${c.covers.join(', ')} · line comment on ${c.path}:${c.line}${posted ? ' — already posted' : ''}`
+  `${c.covers.join(', ')} · ${c.subject === 'file' ? `file comment on ${c.path} (line ${c.line})` : `line comment on ${c.path}:${c.line}`}${posted ? ' — already posted' : ''}`
 const replyThread = (r: PlannedReply): string =>
   r.threadPath ? `the thread on ${where(r.threadPath, r.threadLine)}` : `comment ${r.commentId}`
 
@@ -700,7 +700,7 @@ function previewView(run: RunState, opts: Required<ViewOptions>): ViewNode {
         ? column([dim(`For ${plan.bodyCovers.join(', ')}${posted(plan.bodyCovers) ? ' — already posted' : ''}:`), column([text(plan.body)], { paddingLeft: 2 })])
         : dim('None.'),
       ...plan.moved.map((m) => dim(m.reason === 'outside-diff'
-        ? `${m.id}: ${m.path}:${m.line} is outside the PR diff, so it posts in the review body.`
+        ? `${m.id}: ${m.path}:${m.line} is outside the PR diff, so it posts ${m.to === 'file' ? 'as a file comment' : 'in the review body'}.`
         : `${m.id}: the PR diff of ${m.path} could not be read, so ${m.path}:${m.line} posts in the review body.`)),
       ...missing.map((id) => warn(`${id} has no reply target: it posts as a new comment, not on its existing thread.`)),
       plan.alreadyPosted.length ? dim(`Left out, already posted: ${plan.alreadyPosted.join(', ')}.`) : null,

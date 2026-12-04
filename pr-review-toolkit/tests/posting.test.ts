@@ -35,13 +35,16 @@ const baseRun = {
 } as unknown as RunState
 
 const lineIn: Draft = { id: 'F1', kind: 'line', path: 'a.go', line: 3, body: 'in' }
-const lineOut: Draft = { id: 'F2', kind: 'line', path: 'a.go', line: 40, body: 'out' }
+// On a file the PR does not change: it posts in the review body.
+const lineOut: Draft = { id: 'F2', kind: 'line', path: 'b.go', line: 40, body: 'out' }
+// Outside the diff of a file the PR changes: it posts as a file comment.
+const lineFile: Draft = { id: 'F3', kind: 'line', path: 'a.go', line: 40, body: 'far' }
 const merged: Draft = { id: 'F4', kind: 'reply', commentId: 9, body: 'r', alsoCovers: ['P1'] }
 
 // What the pane showed for a run: its plan and the event its tally names.
 const shown = (run: RunState) => ({ plan: structuredClone(run.plan!), event: submittedEvent(run) })
 
-const planned = (drafts: Draft[], hunks: Record<string, [number, number][] | null> = { 'a.go': [[1, 5]] }, over: Partial<RunState> = {}): RunState => {
+const planned = (drafts: Draft[], hunks: Record<string, [number, number][] | null> = { 'a.go': [[1, 5]], 'b.go': [] }, over: Partial<RunState> = {}): RunState => {
   const run = { ...baseRun, ...over }
   return { ...run, drafts, plan: planPosting(run, drafts, hunks) }
 }
@@ -80,15 +83,19 @@ test('inDiff: a line inside any hunk, inclusive at both ends', () => {
   expect(inDiff([], 1)).toBe(false)
 })
 
-test('out-of-diff line drafts move to the review body', () => {
-  const plan = planPosting(baseRun, [lineIn, lineOut, merged], { 'a.go': [[1, 5]] })
-  expect(plan.lineComments.map((d) => d.id)).toEqual(['F1'])
+test('out-of-diff line drafts post on their file, or in the review body when the PR does not change it', () => {
+  const plan = planPosting({ ...baseRun, selected: ['F1', 'F2', 'F3', 'F4', 'P1'] }, [lineIn, lineOut, lineFile, merged], { 'a.go': [[1, 5]], 'b.go': [] })
   expect(plan.replies.map((d) => d.id)).toEqual(['F4'])
-  expect(plan.body).toContain('out')
-  expect(plan.body).toBe('`a.go:40`: out')
-  expect(plan.moved).toEqual([{ id: 'F2', path: 'a.go', line: 40, reason: 'outside-diff' }])
+  expect(plan.lineComments).toEqual([
+    { id: 'F1', covers: ['F1'], path: 'a.go', line: 3, body: 'in' },
+    { id: 'F3', covers: ['F3'], path: 'a.go', line: 40, body: '`a.go:40`: far', subject: 'file' },
+  ])
+  expect(plan.body).toBe('`b.go:40`: out')
   expect(plan.bodyCovers).toEqual(['F2'])
-  expect(plan.lineComments[0]).toEqual({ id: 'F1', covers: ['F1'], path: 'a.go', line: 3, body: 'in' })
+  expect(plan.moved).toEqual([
+    { id: 'F2', path: 'b.go', line: 40, reason: 'outside-diff' },
+    { id: 'F3', path: 'a.go', line: 40, reason: 'outside-diff', to: 'file' },
+  ])
 })
 
 test('a line draft whose diff could not be read moves to the body too', () => {
@@ -111,8 +118,8 @@ test('the review body keeps draft order: body drafts as written, moved line draf
     { id: 'F3', kind: 'body', body: 'overall\n' },
     lineOut,
     { id: 'F1', kind: 'line', path: 'we`ird.go', line: 3, body: 'tick' },
-  ], { 'a.go': [[1, 5]], 'we`ird.go': [] })
-  expect(plan.body).toBe('overall\n\n`a.go:40`: out\n\n`` we`ird.go:3 ``: tick')
+  ], { 'b.go': [], 'we`ird.go': [] })
+  expect(plan.body).toBe('overall\n\n`b.go:40`: out\n\n`` we`ird.go:3 ``: tick')
   expect(plan.bodyCovers).toEqual(['F3', 'F2', 'F1'])
 })
 
@@ -179,8 +186,8 @@ test('buildPlan diffs each line path once over the pinned range with default con
       '--src-prefix=a/', '--dst-prefix=b/', '-U3', '--inter-hunk-context=0', `${MB}..${HEAD}`, '--', 'a.go'],
     cwd: '/w',
   }])
-  expect(plan.lineComments.map((c) => [c.id, c.line])).toEqual([['F1', 10]])
-  expect(plan.moved).toEqual([{ id: 'F2', path: 'a.go', line: 40, reason: 'outside-diff' }])
+  expect(plan.lineComments.map((c) => [c.id, c.line, c.subject])).toEqual([['F1', 10, undefined], ['F2', 40, 'file']])
+  expect(plan.moved).toEqual([{ id: 'F2', path: 'a.go', line: 40, reason: 'outside-diff', to: 'file' }])
   expect(plan.replies.map((r) => r.id)).toEqual(['F4'])
 })
 
@@ -221,18 +228,29 @@ test('posts replies, then a pending review with comments, then submits', async (
   expect(g.call('add_reply_to_pull_request_comment')!.args).toEqual({ ...where, commentId: 9, body: 'r' })
   expect(g.call('pull_request_review_write:create')!.args).toEqual({ method: 'create', ...where, commitID: HEAD })
   expect(g.call('add_comment_to_pending_review')!.args).toEqual({ ...where, path: 'a.go', line: 3, side: 'RIGHT', subjectType: 'LINE', body: 'in' })
-  expect(g.call('pull_request_review_write:submit_pending')!.args).toEqual({ method: 'submit_pending', ...where, event: 'COMMENT', body: '`a.go:40`: out' })
+  expect(g.call('pull_request_review_write:submit_pending')!.args).toEqual({ method: 'submit_pending', ...where, event: 'COMMENT', body: '`b.go:40`: out' })
   expect(out.log.length).toBeGreaterThan(0)
 })
 
-test('a line comment outside the diff is posted in the review body, never as a line comment', async () => {
+test('a line draft outside the diff of a changed file posts as a file comment, never on its line', async () => {
   const hunk = diffOf('a.go', '@@ -1,0 +1,5 @@') + '+1\n+2\n+3\n+4\n+5\n'
-  const plan = await buildPlan(gitStub({ 'a.go': ok(hunk) }).io, baseRun, [lineOut])
+  const plan = await buildPlan(gitStub({ 'a.go': ok(hunk) }).io, baseRun, [lineFile])
   const g = github()
-  const out = await postReview(g.io, { ...baseRun, selected: ['F2'], plan })
-  expect(g.keys()).toEqual(['pull_request_read:get', 'pull_request_review_write:create'])
-  expect(g.call('pull_request_review_write:create')!.args).toEqual({ method: 'create', owner: 'o', repo: 'r', pullNumber: 1, event: 'COMMENT', body: '`a.go:40`: out', commitID: HEAD })
-  expect(out.posted).toEqual(['F2'])
+  const out = await postReview(g.io, { ...baseRun, selected: ['F3'], plan })
+  expect(g.keys()).toEqual(['pull_request_read:get', 'pull_request_review_write:create', 'add_comment_to_pending_review', 'pull_request_review_write:submit_pending'])
+  expect(g.call('add_comment_to_pending_review')!.args).toEqual({ owner: 'o', repo: 'r', pullNumber: 1, path: 'a.go', subjectType: 'FILE', body: '`a.go:40`: far' })
+  expect(g.call('pull_request_review_write:submit_pending')!.args).toEqual({ method: 'submit_pending', owner: 'o', repo: 'r', pullNumber: 1, event: 'COMMENT' })
+  expect(out.posted).toEqual(['F3'])
+})
+
+test('a refused file comment deletes the pending review and suggests the review body', async () => {
+  const g = github({ add_comment_to_pending_review: refused('422 Unprocessable Entity') })
+  const out = await postReview(g.io, planned([lineFile], undefined, { selected: ['F3'] }))
+  expect(wrote(g.keys())).toEqual(['pull_request_review_write:create', 'add_comment_to_pending_review', 'pull_request_review_write:delete_pending'])
+  expect(out.posted).toEqual([])
+  expect(out.error).toContain('GitHub refused the file comment for F3 on a.go:40')
+  expect(out.error).toContain('If that file is not part of the PR on GitHub')
+  expect(out.error).toContain('ask Claude to draft F3 as a review-body comment')
 })
 
 test('a moved head stops posting before any write', async () => {

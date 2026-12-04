@@ -195,12 +195,13 @@ what to fix. Claude only drafts: the review event is chosen in the pane, and
 nothing posts from the conversation.
 
 **Preview.** Accepting the drafts fixes the posting plan, and the pane shows
-exactly it: every line comment with its `path:line`, every thread reply with
-the thread it lands on, the assembled review body, the event (Comment by
-default; Request changes is suggested when a selected item is critical), and a
-tally. A line comment whose line is not in the PR diff moves into the review
-body, and the preview says so. Reword sends your instruction to Claude; Edit
-returns to the board.
+exactly it: every line comment with its `path:line`, every thread reply with the
+thread it lands on, the assembled review body, the event (Comment by default;
+Request changes is suggested when a selected item is critical), and a tally. A
+line comment whose line is not in the PR diff posts as a comment on its file,
+naming the line, or in the review body when the PR does not change that file or
+its diff cannot be read; the preview says which. Reword sends your instruction
+to Claude; Edit returns to the board.
 
 **Post.** **Post this review** is the sole approval and has no single-key
 shortcut. It posts the preview you were looking at, and refuses if it changed

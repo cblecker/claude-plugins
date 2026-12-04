@@ -13,7 +13,8 @@ Each item is one of:
   reviewer's attempt to disprove it: its `verdict`, `reasoning`, and for a
   narrowed finding a `tightenedClaim` to draft from instead of the claim),
   `flags`, `existingReviewOverlap` (with `threadPath`, `threadLine`, and, when
-  the thread can take a reply, a `commentId`), and `followUpItemId`
+  the thread can take a reply, a `commentId`), `followUpItemId`, and
+  `outsideDiff` (its line is not part of the PR diff)
 - a follow-up item: `id` (like `P1`), `ask`, `status`, `evidence`, and
   optionally `commentId`, `fixedIn`, `path`, and `line`
 
@@ -52,12 +53,12 @@ An overlap without a `commentId` has no reply target. Draft the finding as a
 ### Follow-up replies
 
 Draft one reply per selected follow-up item, unless merged (below), on that
-item's thread, using its `commentId`. State plainly what is still open as of
-the reviewed head, in one or two sentences, drawing on the item's `evidence`;
-for a `partial` item say what was addressed and what remains. Do not restate the original request. A
-follow-up item without a `commentId` (an ask from a review summary) has no
-reply target: draft it as a `body` comment, naming the thread's `path` and
-`line` when the item has them.
+item's thread, using its `commentId`. State plainly what is still open as of the
+reviewed head, in one or two sentences, drawing on the item's `evidence`; for a
+`partial` item say what was addressed and what remains. Do not restate the
+original request. A follow-up item without a `commentId` (an ask from a review
+summary) has no reply target: draft it as a `body` comment, naming the thread's
+`path` and `line` when the item has them.
 
 ### One comment for one thread
 
@@ -77,10 +78,17 @@ it in `alsoCovers`; draft the other findings on their own.
 Prefer line comments for findings with a concrete changed-file location.
 Findings anchor to PR head line numbers from birth — specialists review the
 head checkout, so use the finding's `location.path` and `location.line` as
-given. The mod checks every line comment against the PR diff before posting
-and moves one whose line is not part of the diff into the review body, so
-do not run git to check anchors. A finding without a `location.line` goes in
-the review body.
+given. The mod checks every line comment against the PR diff before posting:
+one whose line is not part of the diff posts as a comment on its file, with the
+line named, or in the review body when the PR does not change that file. So do
+not run git to check anchors. A finding without a `location.line` goes in the
+review body.
+
+When a finding has `outsideDiff` and its claim is about a specific line this PR
+changed in the same file (an added or edited line the item names or quotes),
+anchor the draft to that changed line and name the original line in the text.
+Never move an anchor just because a changed line is nearby; otherwise keep the
+given line.
 
 ### Review event
 

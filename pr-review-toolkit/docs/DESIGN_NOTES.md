@@ -101,10 +101,10 @@ nothing reaches the main conversation.
 
 The agents read history through the mod's `git` tool, not Bash. It takes an
 argument list and runs it with no shell, so there is no quoting, expansion or
-redirection to judge, only a subcommand whitelist and option rules: `diff`, `show`, `log`, `blame`, `rev-list --count`,
-`merge-base --is-ancestor`, without options that write a file, read outside
-the checkout, or run another program. Output is capped and marked when cut.
-Agents have no Bash at all.
+redirection to judge, only a subcommand whitelist and option rules: `diff`,
+`show`, `log`, `blame`, `rev-list --count`, `merge-base --is-ancestor`, without
+options that write a file, read outside the checkout, or run another program.
+Output is capped and marked when cut. Agents have no Bash at all.
 
 ## Selection and grouping
 
@@ -205,12 +205,14 @@ state: the posting state is saved before the first GitHub write.
 ## The preview is the plan that posts
 
 Accepting drafts fixes a posting plan: each line comment is checked against the
-PR diff's hunks (git's default context, which matches what GitHub shows), a
-line draft outside the diff moves into the review body, and the pane renders
-exactly that plan. Post sends the plan and nothing else, and refuses when the
-run's plan or event differs from what the pane drew. Post is the sole approval
-and has no single-key shortcut: a pane that holds the keyboard presses buttons
-by hotkey, and the pane takes the keyboard only from the person's own
+PR diff's hunks (git's default context, which matches what GitHub shows), a line
+draft outside the diff posts as a file comment (GitHub takes a line comment only
+on a diff line, and a file comment keeps it threaded on the file), or in the
+review body when the file is unchanged or its diff unreadable, and the pane
+renders exactly that plan. Post sends the plan and nothing else, and refuses
+when the run's plan or event differs from what the pane drew. Post is the sole
+approval and has no single-key shortcut: a pane that holds the keyboard presses
+buttons by hotkey, and the pane takes the keyboard only from the person's own
 `/review-board`.
 
 Posting is cautious about what it cannot confirm. GitHub's MCP server reports
@@ -230,7 +232,8 @@ and is never sent again, as does a submit whose cleanup delete also fails.
   each finder reads it per file.
 - Lenses return at most two positive observations, and grouping keeps them by
   index.
-- Every lens runs at medium effort on opus; the refuter that checks it runs at high.
+- Every lens runs at medium effort on opus; the refuter that checks it runs at
+  high.
 - Considered and rejected: trimming the upstream-derived personas further
   (unmeasured quality risk), handing finders a selector-chosen subset of files
   (one slip drops a file from every lens), and running narrow lenses together

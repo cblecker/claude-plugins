@@ -5,7 +5,7 @@ import { mcpJson } from './github'
 import { replyTarget, selectedItem } from './drafting'
 
 // Posting: the plan fixed when drafts are accepted (anchors checked against the PR
-// diff, out-of-diff line drafts moved into the review body), what blocks posting, and
+// diff, out-of-diff line drafts posted on their file or in the review body), what blocks posting, and
 // the GitHub writes that post exactly that plan. Pure but for the injected Io.
 
 export type Hunks = [number, number][]
@@ -78,10 +78,11 @@ function replyThread(run: RunState, covers: string[], commentId: number): Pick<P
 }
 
 // The posting plan for validated drafts: replies; line comments whose line is in the PR
-// diff; and the review body, holding body drafts and every line draft whose line is
-// outside the diff or whose diff could not be read (a path missing from hunksByPath
-// counts as unread), in draft order. Drafts for items already posted are left out, so a
-// reword after a partial post never sends them again.
+// diff; file comments for line drafts outside the diff of a file the PR changes (GitHub
+// takes a line comment only on a diff line); and the review body, holding body drafts and
+// every line draft on a file the diff does not touch or whose diff could not be read (a
+// path missing from hunksByPath counts as unread), in draft order. Drafts for items
+// already posted are left out, so a reword after a partial post never sends them again.
 export function planPosting(run: RunState, drafts: Draft[], hunksByPath: HunksByPath): PostingPlan {
   const posted = new Set(run.posted)
   const plan: PostingPlan = {
@@ -102,8 +103,14 @@ export function planPosting(run: RunState, drafts: Draft[], hunksByPath: HunksBy
         plan.lineComments.push({ id: d.id, covers, path: d.path, line: d.line, body: d.body })
         continue
       }
+      const located = `${codeSpan(`${d.path}:${d.line}`)}: ${d.body.trim()}`
+      if (hunks?.length) {
+        plan.lineComments.push({ id: d.id, covers, path: d.path, line: d.line, body: located, subject: 'file' })
+        plan.moved.push({ id: d.id, path: d.path, line: d.line, reason: 'outside-diff', to: 'file' })
+        continue
+      }
       plan.moved.push({ id: d.id, path: d.path, line: d.line, reason: Array.isArray(hunks) ? 'outside-diff' : 'diff-unavailable' })
-      body.push(`${codeSpan(`${d.path}:${d.line}`)}: ${d.body.trim()}`)
+      body.push(located)
     } else {
       body.push(d.body.trim())
     }
@@ -300,18 +307,23 @@ export async function postReview(io: Io, run: RunState): Promise<PostResult> {
     }
     log.push(`Started a pending review on ${head.slice(0, 7)}.`)
     for (const c of plan.lineComments) {
-      const added = await write(io, 'add_comment_to_pending_review', { ...where, path: c.path, line: c.line, side: 'RIGHT', subjectType: 'LINE', body: c.body })
+      const onFile = c.subject === 'file'
+      const kind = onFile ? 'file comment' : 'line comment'
+      const anchor = onFile ? { subjectType: 'FILE' } : { line: c.line, side: 'RIGHT', subjectType: 'LINE' }
+      const added = await write(io, 'add_comment_to_pending_review', { ...where, path: c.path, ...anchor, body: c.body })
       if (!added.ok) {
         // A line comment only stages: whatever happened, deleting the pending review takes it back.
         const { note } = await abandon()
         // A GraphQL out-of-diff error names no status code, so the hint goes with either.
         const what = added.refused
-          ? `GitHub refused the line comment for ${c.id} on ${c.path}:${c.line}: ${added.why}.`
-          : `GitHub did not confirm the line comment for ${c.id} on ${c.path}:${c.line} (${added.why}).`
-        const hint = `If that line is not part of the PR diff on GitHub (a renamed file can make it look like it is here), ask Claude to draft ${c.id} as a review-body comment.`
+          ? `GitHub refused the ${kind} for ${c.id} on ${c.path}:${c.line}: ${added.why}.`
+          : `GitHub did not confirm the ${kind} for ${c.id} on ${c.path}:${c.line} (${added.why}).`
+        const hint = onFile
+          ? `If that file is not part of the PR on GitHub (a renamed file can make it look like it is here), ask Claude to draft ${c.id} as a review-body comment.`
+          : `If that line is not part of the PR diff on GitHub (a renamed file can make it look like it is here), ask Claude to draft ${c.id} as a review-body comment.`
         return stop(`Posting stopped: ${what} ${hint} ${note} ${sofar()} No review was submitted.`)
       }
-      log.push(`Added the line comment for ${ids(c.covers)} on ${c.path}:${c.line}.`)
+      log.push(`Added the ${kind} for ${ids(c.covers)} on ${c.path}:${c.line}.`)
     }
     const submitted = await write(io, 'pull_request_review_write', { method: 'submit_pending', ...where, event, ...(body ? { body } : {}) })
     if (!submitted.ok) {
