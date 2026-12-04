@@ -1,0 +1,88 @@
+name: Test Plugins
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+jobs:
+  setup:
+    name: Setup Plugin Matrix
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      plugin-matrix: ${{ steps.set-matrix.outputs.matrix }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Generate plugin matrix
+        id: set-matrix
+        # Only plugins with *.test.ts or *.test.tsx files: `claude plugin test` fails on a
+        # plugin with no hooks module.
+        run: |
+          matrix=$(jq -r '.plugins[].source' .claude-plugin/marketplace.json \
+            | while read -r source; do
+                if [ -n "$(find "$source" -type f \( -name '*.test.ts' -o -name '*.test.tsx' \) -print -quit)" ]; then
+                  echo "$source"
+                fi
+              done \
+            | jq -R . | jq -sc 'map({source: .})')
+          echo "matrix=$matrix" >> $GITHUB_OUTPUT
+
+  test-plugins:
+    name: Test Plugin - ${{ matrix.source }}
+    needs: setup
+    if: needs.setup.outputs.plugin-matrix != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include: ${{ fromJson(needs.setup.outputs.plugin-matrix) }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+
+      - name: Install Claude CLI
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Test plugin
+        run: claude plugin test "${{ matrix.source }}"
+
+  conclusion:
+    name: Test Plugins Conclusion
+    needs:
+      - setup
+      - test-plugins
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check results
+        env:
+          SETUP_RESULT: ${{ needs.setup.result }}
+          PLUGINS_RESULT: ${{ needs.test-plugins.result }}
+        run: |
+          # A skipped test job passes only for an empty matrix, so setup must succeed.
+          if [[ "$SETUP_RESULT" != "success" ]]; then
+            printf '::error ::setup job %s.\n' "$SETUP_RESULT"
+            exit 1
+          fi
+          printf '::notice ::job status: %s\n' "$PLUGINS_RESULT"
+          if [[ "$PLUGINS_RESULT" = "failure" ]] || [[ "$PLUGINS_RESULT" = "cancelled" ]]; then
+            printf '::error ::a test job %s.\n' "$PLUGINS_RESULT"
+            exit 1
+          fi

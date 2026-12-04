@@ -78,6 +78,7 @@ jobs:
   conclusion:
     name: Validate Plugins Conclusion
     needs:
+      - setup
       - validate-marketplace
       - validate-plugins
     if: always()
@@ -85,9 +86,14 @@ jobs:
     steps:
       - name: Check results
         env:
+          SETUP_RESULT: ${{ needs.setup.result }}
           MARKETPLACE_RESULT: ${{ needs.validate-marketplace.result }}
           PLUGINS_RESULT: ${{ needs.validate-plugins.result }}
         run: |
+          if [[ "$SETUP_RESULT" != "success" ]]; then
+            printf '::error ::setup job %s.\n' "$SETUP_RESULT"
+            exit 1
+          fi
           results=("${MARKETPLACE_RESULT}" "${PLUGINS_RESULT}")
           for result in "${results[@]}"; do
             printf '::notice ::job status: %s\n' "$result"

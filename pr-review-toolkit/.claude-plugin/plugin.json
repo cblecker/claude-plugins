@@ -1,12 +1,25 @@
 {
   "name": "pr-review-toolkit",
-  "version": "2.5.1",
+  "version": "3.0.0",
   "description": "Comprehensive PR review board from a local PR head checkout",
   "author": {
     "name": "cblecker",
     "email": "admin@toph.ca"
   },
-  "keywords": ["pr-review", "code-review", "workflow", "pull-request"],
+  "keywords": ["pr-review", "code-review", "pull-request"],
   "dependencies": ["github"],
-  "workflows": ["./skills/review-pr/review-pr.js"]
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "finderModel": { "type": "string", "title": "Lens model", "description": "Model for the review lenses and the follow-up verifier (an alias or a full id). Empty: opus.", "default": "" },
+    "refuterModel": { "type": "string", "title": "Refuter model", "description": "Model for the agents that challenge findings. Empty: opus.", "default": "" },
+    "utilityModel": { "type": "string", "title": "Utility model", "description": "Model for lens selection and grouping. Empty: haiku for selection, sonnet for grouping.", "default": "" },
+    "finderMaxTurns": { "type": "number", "title": "Lens turn cap", "description": "Most turns a lens or the verifier takes before it stops.", "default": 60 },
+    "refuterMaxTurns": { "type": "number", "title": "Refuter turn cap", "description": "Most turns a refuter takes before it stops.", "default": 40 },
+    "slotDeadlineMinutes": { "type": "number", "title": "Agent deadline (minutes)", "description": "An agent still running after this long is stopped and counted as failed.", "default": 15 },
+    "refuteCap": { "type": "number", "title": "Challenges per run", "description": "Most findings challenged in one run, critical first; 0 turns challenges off.", "default": 12 },
+    "groupsPerRefuter": { "type": "number", "title": "Findings per refuter", "description": "Most findings one refuter challenges.", "default": 4 },
+    "inlinePatchChars": { "type": "number", "title": "Inline patch size", "description": "A patch up to this many characters goes in each lens's prompt; a larger one is read per file.", "default": 60000 },
+    "deltaFirst": { "type": "boolean", "title": "Follow-ups review what changed", "description": "On a PR you reviewed before, the lenses review only what changed since your last review.", "default": true },
+    "memory": { "type": "boolean", "title": "Remember findings per PR", "description": "Remember findings and what you did with them, so a dismissed finding stays dismissed while its code is unchanged.", "default": true }
+  }
 }

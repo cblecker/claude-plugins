@@ -1,0 +1,73 @@
+name: Lens Drift
+
+# pr-review-toolkit's lens personas (pr-review-toolkit/lenses/*.md) are trimmed copies of
+# Anthropic's pr-review-toolkit agents. lenses/UPSTREAM.json records the upstream blob each
+# was trimmed from. This check fails when a roster lens has no upstream entry, a lens has no
+# file or no upstream entry, or an upstream file has changed since its recorded blob: diff
+# the new upstream text against the lens, carry over what matters, then record the new blob.
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'pr-review-toolkit/lenses/**'
+      - 'pr-review-toolkit/hooks/lib/roster.ts'
+      - '.github/workflows/lens-drift.yml'
+  workflow_dispatch:
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check lens files and upstream blobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          manifest=pr-review-toolkit/lenses/UPSTREAM.json
+          repo=$(jq -r .repository "$manifest")
+          dir=$(jq -r .path "$manifest")
+          status=0
+          roster=$(sed -n "s/.*{ name: '\([a-z-]*\)'.*/\1/p" pr-review-toolkit/hooks/lib/roster.ts)
+          if [ -z "$roster" ]; then
+            echo "::error::no lens names found in pr-review-toolkit/hooks/lib/roster.ts"
+            status=1
+          fi
+          for lens in $roster; do
+            if ! jq -e --arg l "$lens" '.lenses | has($l)' "$manifest" >/dev/null; then
+              echo "::error::roster lens $lens has no entry in $manifest"
+              status=1
+            fi
+          done
+          for lens in $(jq -r '.lenses | keys[]' "$manifest"); do
+            if [ ! -s "pr-review-toolkit/lenses/$lens.md" ]; then
+              echo "::error::lens $lens has no file pr-review-toolkit/lenses/$lens.md"
+              status=1
+            fi
+            entry=$(jq -c --arg l "$lens" '.lenses[$l]' "$manifest")
+            [ "$entry" = '"custom"' ] && continue
+            file=$(jq -r .file <<<"$entry")
+            recorded=$(jq -r .blob <<<"$entry")
+            current=$(gh api "repos/$repo/contents/$dir/$file" --jq .sha)
+            if [ "$current" != "$recorded" ]; then
+              echo "::error::upstream $dir/$file changed: recorded $recorded, now $current"
+              status=1
+            fi
+          done
+          for f in pr-review-toolkit/lenses/*.md; do
+            lens=$(basename "$f" .md)
+            if ! jq -e --arg l "$lens" '.lenses | has($l)' "$manifest" >/dev/null; then
+              echo "::error::$f has no entry in $manifest"
+              status=1
+            fi
+          done
+          exit $status

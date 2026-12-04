@@ -12,7 +12,7 @@ Personal Claude Code plugin marketplace
 ├── github/                    # MCP wrapper: GitHub tools, PR triage skill
 ├── golang/                    # Custom plugin: gopls MCP/LSP, gofmt hook
 ├── plan-review/               # Custom plugin: plan-file pre-flight review
-├── pr-review-toolkit/         # Custom plugin: PR review workflow
+├── pr-review-toolkit/         # Custom plugin: PR review mod, address-pr-feedback skill
 ├── rh-dataverse/              # MCP wrapper: Red Hat Dataverse, Rover people skill
 ├── rh-gworkspace/             # MCP wrapper: Red Hat Google Workspace, write guard hook
 ├── sandbox-ssh-fix/           # Custom plugin: macOS sandbox git-over-SSH workaround
@@ -30,6 +30,7 @@ structure.
 |---------|---------|
 | `claude plugin validate .` | Validate marketplace |
 | `claude plugin validate ./<plugin-name>` | Validate specific plugin |
+| `claude plugin test ./<plugin-name>` | Run a plugin's tests (plugins with a hooks module) |
 | `npx markdownlint-cli2 --config ${CLAUDE_PROJECT_DIR}/.markdownlint-cli2.jsonc "**/*.md"` | Lint markdown files |
 | `uvx skillsaw --strict` | Lint plugin |
 

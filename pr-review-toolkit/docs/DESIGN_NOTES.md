@@ -1,330 +1,280 @@
 # Design Notes
 
-Decisions behind the 2.x head-checkout architecture, recorded so future
-changes do not re-litigate them blind. [README.md](../README.md) describes
-what the review experience provides; this file records why it is provided
-the way it is.
+Decisions behind pr-review-toolkit 3.0, recorded so future changes do not
+re-litigate them blind. [README.md](../README.md) describes what the review
+does; this file records why it does it that way.
 
 ## Review the head, not the merge ref
 
 GitHub's synthetic `refs/pull/N/merge` ref is lazily computed, absent when the
-PR is conflicted, and stale after pushes — verified in practice: stale test
-merges had `merge^2 != head`. Reviewing the merge result meant translating
-merge-result line numbers to PR head line numbers before posting, and made
-conflicted PRs unreviewable. 2.0 reviews the PR head directly: findings anchor
-to head line numbers from birth, a merge-conflicted PR reviews fine, and
-mergeability is a metadata signal on the board. Integration breakage is CI's
-job; base movement is reported honestly
-(`git rev-list --count HEAD..FETCH_HEAD`) instead of analyzing GitHub's
-synthetic merge tree.
+PR is conflicted, and stale after pushes. Reviewing the PR head means findings
+anchor to head line numbers from birth, a merge-conflicted PR reviews fine, and
+mergeability is a signal on the board. Base movement is reported as a count
+(`git rev-list --count <head>..FETCH_HEAD`), not analyzed.
 
 ## Checkout as precondition
 
-The skill needs only `HEAD == PR head`. Worktrees
-(`claude --worktree "#123"` fetches `pull/N/head`) are one convenient way
-to get there; `gh pr checkout` and the author's own branch are others. The
-toolkit builds no checkouts itself: model-issued `git worktree add` is
-sandbox-denied at `.git/` registration, and 1.x's plumbing checkout script
-(read-tree/checkout-index dancing around sandbox-protected paths) was
-compensation machinery for reviewing the merge ref — deleted with it.
-
-## MCP's narrowed role
-
-GitHub MCP handles exactly three things: metadata (`pull_request_read`
-`get`, plus PR resolution via search/list), review threads (the collector
-agent), and posting (the approved write step). Bulk data — the changed-file
-manifest and patches — comes from the checkout via read-only git, so
-nothing depends on `MAX_MCP_OUTPUT_TOKENS`, `get_files` pagination, or
-recovery retries.
+The review needs only `HEAD == PR head`. `claude --worktree '<pr-url>'`, `gh pr
+checkout`, and the author's own branch all get there; the toolkit builds no
+checkouts itself (model-issued `git worktree add` is sandbox-denied, and a
+plumbing checkout was compensation machinery for reviewing the merge ref).
 
 ## Always fetch the base
 
-`git fetch origin refs/heads/<base.ref>` runs unconditionally before
-pinning `merge_base`, so the base is current at review time; the fully
-qualified ref cannot be parsed as an option or a same-named tag, and the
-pin and base-movement count compare against `FETCH_HEAD`, which is exact
-regardless of the clone's refspec configuration. Origin must be verified against the PR's base
-repository first: in a fork clone origin points at the fork, and fetching
-the fork's branch of the same name would silently compute a wrong
-merge-base.
+`git fetch origin refs/heads/<base.ref>` runs before the merge base is pinned,
+so the base is current; the fully qualified ref cannot be read as an option or
+a same-named tag, and the pin compares against `FETCH_HEAD`, exact whatever the
+clone's refspecs. Origin is checked against the PR's base repository first: in
+a fork clone, fetching the fork's branch of the same name would pin a wrong
+merge base.
 
-## Selection: deterministic heuristics → selector agent
+## GitHub through MCP, bulk data through git
 
-1.x selected lenses with deterministic path/content heuristics
-(`categorizePath`, `signalsForFile`, `enrichSignalsFromDiff`). 2.0 trades
-those for a schema-bound selector agent reading the real diff. The trade is
-accepted because selection is disclosed, never silent — which lenses ran
-and the selector's per-lens rationale land in `reviewMeta.lensSelection` —
-and invalid selector output falls back to running all lenses. The liberal
-posture is kept: when in doubt, include; general correctness always runs.
+GitHub MCP serves the PR's metadata, its threads and your reviews (read in
+pages by the mod, keeping what was read when a page fails), and the writes.
+The manifest and patches come from the checkout via git, so nothing depends on
+MCP output limits or pagination of file lists.
 
-## Agent tool surfaces
+## The mod is the engine
 
-Skill `allowed-tools` constrains only the orchestrator (learning recorded
-from PR #49) — workflow-spawned agents get their tools from their own agent
-definitions. The synthesis agent runs with no
-tools at all: it is fed the most untrusted text in the flow (finding
-bodies, thread comments), and the agent holding the most untrusted input
-should hold the fewest capabilities.
+The review runs as code in a Claude Code mod: `/review-pr` is a mod command
+answered by the mod (no model turn), the mod spawns its own agents
+(`$.agent.spawn`), and the pane is the board. A model is involved only where it
+adds value: lens selection and grouping (structured model calls), the agents,
+and drafting in your voice. Deterministic work done by a model costs turns and
+tokens and drifts, and a preview Claude re-types is a second copy of what
+posts.
 
-## Specialists: allowlist, no MCP
+The engine is a state machine. Reducers in `hooks/lib/machine.ts` are pure and
+return the next run and the effects to carry out (select, spawn, check, group,
+stop, open the pane); `hooks/register.ts` applies the reducer inside the state
+update and runs the effects after it. Every reducer leaves the run unchanged
+when its event no longer applies (another run, a stage that moved on), so a late
+answer from detached work changes nothing. Each step is driven by an event (the
+command, an agent's `turn.complete`, a 30-second tick, a press), never by one
+long hook, since a hook has 10 seconds of its own time.
 
-Through 2.2 the specialist agent was a *denylist* agent, so read-only MCP
-(gopls and other language servers) stayed usable while the github plugin's
-write surface was hard-denied. 2.3 makes it an allowlist of `Bash`, `Read`,
-`Grep`, and `Glob`, based on transcripts of real runs:
+`$` cannot be passed to an imported function, and a state atom must be declared
+in the file whose hooks use it, so the whole mod is one hooks file over a pure
+`hooks/lib/`, which takes an injected `Io` (process, MCP, model). Tests drive
+the lib with plain stubs and the hooks through the test kit's engine.
 
-- Behind a custom `ANTHROPIC_BASE_URL` (e.g. a LiteLLM gateway) Claude Code
-  turns MCP tool search off, so every inherited MCP schema is sent on every
-  specialist turn — and specialists run the most turns in the flow.
-- On two gateway-routed runs (non-Claude models, 29–34 file PRs), gopls
-  `go_search` was 17% of specialist tool-result volume, 39% of the files it
-  returned were vendored or module-cache paths, and one of 22 findings cited
-  a symbol-reference lookup. That is a lower bound on its navigation value (a
-  search that led to a Read does not show up), but nothing indicated Grep
-  could not have found the same code. `go_package_api` on a generated
-  package also caused the context overflows handled under *Oversized tool
-  results* in the agent definition.
-- The same runs made 73 GitHub MCP read calls although the prompt says not
-  to refetch PR data.
-- Claude runs without gopls installed produced full-quality boards from
-  git, Grep, and Read alone.
+### Agents and slots
 
-The allowlist also makes GitHub writes impossible by construction, so there
-is no longer a denylist to re-audit when the github plugin updates. If
-reviews visibly miss caller or API-impact issues, bring back
-`go_symbol_references` alone, not the whole server.
+Each agent the run needs is a slot in the run's state, reserved before its
+spawn and given its agent id after. The mod queues spawns itself (a spawn past
+the session's concurrency limit throws) and runs at most eight at once, so the
+person's own agents keep room. A slot settles on its agent's `turn.complete`:
+done when its deposit was accepted, failed otherwise. A `maxTurns` stop looks
+like a normal end, so the missing deposit is the only signal, and it is the
+one used. The tick stops an agent past its deadline, settles one whose
+`turn.complete` was missed (an agent can end before its id is written), and
+adopts the agent of a slot a reload left starting, by its spawn name (also
+carried in the spawn's description, which the agent list returns as given).
+Spawns happen only from `turn.complete`, the tick, the command and presses,
+never from a deposit hook, where a spawn would count one level deeper.
 
-## Investigation scope
+Agent types are registered at `session.start`, one per lens (its persona from
+`lenses/<name>.md`), plus the follow-up verifier and the refuter. A type's
+system prompt carries the shared rules and its reporting contract; what the
+run is about goes in the spawn prompt. Types hold only `Read`, `Grep`, `Glob`,
+the mod's `git` tool and their own deposit tool, run in `dontAsk` (a call that
+would ask is refused rather than becoming a prompt nobody sees), and are hidden
+from the main model, as are the internal tools. Only code-reviewer and the
+refuter read CLAUDE.md: the first checks project guidelines, the second checks
+whether a cited rule is real. Each role defaults to a model class rather
+than the session's model: lenses and the verifier opus at medium effort,
+refuters opus at high, lens selection haiku and grouping sonnet, both at
+medium. A session model behind a gateway can be one that spends its whole
+output budget thinking, which left grouping with no answer. A configured id
+goes on the type, since `$.agent.spawn` takes only the four aliases.
 
-The same transcripts showed specialist cost is turns × a context that grows
-every turn: gateway-routed specialists ran 55–130 turns each, one grew to
-about a million tokens and died, while Claude specialists finished in 5–24.
-Most of the extra turns were git history (`log`/`show`, ~320 calls vs 6)
-and whole-file reads of unchanged code. Specialist prompts therefore start
-from the diff, read changed files around the hunks, use history only when a
-specific finding depends on it, and stop once each finding has evidence.
+### Deposits, not reports
 
-There is deliberately no numeric tool-call budget: the only calibration
-data comes from small PRs, and a flat number would cut coverage on large
-ones. If the stopping rules prove insufficient, the next step is a budget
-scaled from the selector's changed-file count, or a `maxTurns` backstop —
-calibrated on measured runs.
+Agents report through deposit tools, validated in code and answered
+`accepted` or with what to fix; an accepted deposit is final. A deposit is
+matched to its slot by the agent id the tool call carries, so no run nonce is
+needed. Final reports are consumed (`agent.report` → `{ consumed }`), so
+nothing reaches the main conversation.
 
-## Synthesis returns decisions, not findings
+### The read-only git tool
 
-Through 2.3 the synthesizer re-emitted every finding in full, at high
-effort, so each finding's text existed five times: specialist output,
-synthesis input, synthesis output, workflow return, and the rendered board.
-Its prompt told it to *preserve* specialist evidence, so for a lone finding
-the rewrite was a copy; the orchestrator reformats every item when it
-renders the board anyway. Because the model also copied thread ids and
-`commentId`s back, the workflow carried about 400 lines of defensive JS:
-re-merging by token keys, choosing between conflicting overlap records, and
-guarding against mismatched thread and comment id pairs.
+The agents read history through the mod's `git` tool, not Bash. It takes an
+argument list and runs it with no shell, so there is no quoting, expansion or
+redirection to judge, only a subcommand whitelist and option rules: `diff`,
+`show`, `log`, `blame`, `rev-list --count`, `merge-base --is-ancestor`, without
+options that write a file, read outside the checkout, or run another program.
+Output is capped and marked when cut. Agents have no Bash at all.
 
-The synthesizer now returns groups of finding indexes, a section, and an
-overlap status with a `threadId`, at medium effort. JS builds each item from
-the specialists' own fields, and `commentId`, resolution state, and the
-thread descriptors come only from the collector's record for that id, so a
-reply target always describes one real thread. The one place a rewrite adds
-value is a merge of several lenses' findings, so only multi-finding groups may
-carry a new title and claim. Indexes the synthesizer drops still land on the
-board as their own items.
+## Selection and grouping
 
-The token-overlap heuristic that used to classify overlap when synthesis
-failed was removed with the merge machinery. It served only that rare path,
-and a wrong word-overlap match could point a reply at the wrong thread.
-Synthesis failure is instead disclosed (`reviewMeta.synthesisFailed`) and
-findings are routed on severity and confidence alone. Synthesis is skipped
-when there are no findings.
+Lens selection is one structured call over the file list and churn; the
+liberal posture stays (when in doubt, include; code-reviewer always runs), and
+a failed selection runs every lens, disclosed. Grouping is one structured call
+that returns decisions by id, never finding text or thread identity: which
+candidates raise one concern, which existing thread a concern overlaps or
+already covers, which remembered finding it matches, and a merged title and
+claim only for groups of two or more. Thread identity, reply targets and
+resolution state come from the collected thread records. Board ids (`F<n>`)
+are minted here, by severity, after the code checks have run.
 
-The workflow returns only what `board.md` and `posting.md` read: no PR
-metadata (the orchestrator already has it), and already-covered and discarded
-items without their long text fields. Specialists return `evidence` as one
-string and fold their reasoning into `whyItMatters`, which shrinks every
-later copy.
+Both calls work behind a gateway: the shape is stated in the prompt as well as
+sent as a schema (best-effort), the reply is parsed defensively and validated
+in code, a failure is retried once (without the schema when the API refused
+it), and then the step degrades: selection to every lens, grouping to one group
+per candidate (disclosed; memory suppression is then off).
 
-## Token efficiency (2.5)
+## Findings are challenged, not scored
 
-A 2.5 audit looked for text that is multiplied: once per specialist, once per
-agent turn, or once per later orchestrator turn. What changed:
+A lens gives no confidence number: a self-assessed score is loosely calibrated
+and cannot be compared across lenses. A finding carries what can be checked
+instead: the code at its location (`quote`), the situation in which it bites
+(`failureScenario`), and what would make it not a problem (`wrongIf`).
 
-- **PR body.** The body rides in every specialist's and the selector's prompt
-  on every turn. The orchestrator leaves HTML comments out of the args, and
-  `promptBody()` strips them again, drops trailing whitespace and extra blank
-  lines (indentation stays: it carries meaning in code samples, YAML, and
-  nested lists), and caps the body at 5k chars with a truncation marker. It
-  stays inside the JSON context, where escaping keeps untrusted text from
-  posing as prompt structure, and `<details>` stays because bot PRs keep
-  changelogs there.
-- **Other authors' threads.** Synthesis sees threads only to judge overlap.
-  Other authors' bodies lose HTML comments, `<details>` blocks collapse to
-  their `<summary>` line, and bodies are capped at 1000 chars, with the last
-  three replies at 400 chars and a `replyCount`. The reviewer's own threads
-  and the collector records that reply targets come from are untouched.
-  Only closed comments and blocks are removed, here and in the PR body: an
-  unclosed `<!--` or `<details>` is usually the tag named in inline code, and
-  stripping to the end of the text would delete everything after it. Fully
-  Markdown-aware stripping was rejected: bot `<details>` blocks contain code
-  fences, so skipping fenced code would leave those blocks uncollapsed.
-- **One confidence scale.** Routing compares confidence across lenses, but
-  only code-reviewer had a rubric (plus its own ≥ 80 filter). A shared 0–100
-  rubric now sits in the standard output instructions and code-reviewer's own
-  was removed. Findings below 50 are written in one line per field (title,
-  claim, evidence, why it matters): `compactItem` drops their long text
-  anyway. Higher findings are not capped, because the main session answers
-  follow-up questions from exactly those fields and would otherwise re-read
-  the code.
-- **Optional text.** `suggestedFix` is optional, matching the "when one
-  applies" instruction instead of inviting filler. Lenses return at most two
-  positive observations, and synthesis keeps them by index
-  (`keepPositives`) instead of re-typing them, following the decisions-not-
-  findings precedent.
-- **Per-lens effort.** comment-analyzer runs at `medium`: its checks are
-  local (does this comment match the code beside it). The rest stay at
-  `high`; `reviewMeta.lensEffort` records what ran.
-- **Verifier delta.** Hunks are `[start, end]` pairs, and the delta diff
-  uses `--inter-hunk-context=5` so git merges nearby hunks instead of the
-  model transcribing each. A finding in a merged gap reads as changed, which
-  errs toward keeping it recommended.
-- **Fewer orchestrator turns.** `get_me` and the board.md read ride along
-  with the first GitHub call; fetch, merge-base, and the base-ahead count run
-  as one chained Bash call (`HEAD..FETCH_HEAD` counts the same commits as
-  `<merge_base>..FETCH_HEAD` and removes the dependency). PR resolution
-  lists pass `fields: ["number", "head"]`, and the branch-config preflight
-  reads only `merge` keys.
-- **Warnings in JS.** `reviewMeta.warnings` carries finished sentences for
-  every degraded step, so the board cannot skip one; the flags stay for the
-  menus that branch on them.
+Code checks the quote against the file at the head (`git show`, since the tree
+can be dirty): found at the line, found within five lines or once in the file
+(the line is corrected), or missing (the finding is unanchored and is not
+challenged). A line outside the diff's hunks is tagged, since it cannot carry a
+line comment and its refuter is asked whether the PR introduced it.
 
-Considered and rejected:
+Refuters get each critical and important finding's location, quote, claim,
+failure scenario and `wrongIf`, not the finder's argument or fix. Critical
+findings are picked first, up to a cap, and handed out in file order with a
+file's findings kept together, a few to a refuter, so reads are shared.
+They try to disprove each finding and return refuted, narrowed, survived or
+unverifiable, with a counter-quote, their reasoning, their own severity, and
+whether the PR introduced it.
 
-- Trimming the upstream-derived lens prompts: unmeasured quality risk.
-- Capping evidence, why-it-matters, and fix text on postable findings: they
-  are what follow-up questions and drafting read.
-- Having the selector hand specialists the manifest or focus paths: one slip
-  drops a file from every lens at once.
-- Running the narrow lenses together in one agent: breaks per-lens effort,
-  failure attribution, and lens-attributed findings.
-- Reordering prompts for prefix caching: the shared context and the lens
-  text sit in one content block, so there is nothing to gain.
-- Pinning synthesis or the verifier to a smaller model, lowering selector
-  effort, or skipping synthesis for a lone finding: each saves little and
-  degrades the steps that gate what is posted.
-- Collector `perPage: 100`: bot-heavy threads would overflow the MCP result
-  and fail collection for the whole run.
-- Dropping sub-50 findings at the source: contradicts disclosure and invites
-  confidence inflation.
-- Showing only changed entries on re-preview: weakens the exact-preview
-  approval guarantee.
+The rubric (`hooks/lib/rubric.ts`) rests on one rule: a refuter's word alone
+never moves a finding down. A refutation counts only when code finds its
+counter-quote in the file, and a counter-quote that only repeats the finding's
+own code counts for nothing; otherwise it is contested and routes as
+unconfirmed. A refuter's lower severity shows only with such a counter-quote,
+and never takes away a critical's handling. "Pre-existing" moves a finding down
+only when the diff check agrees its line is outside the PR's changes. Every
+item in Not posting carries its reason and can be restored, and an on-demand
+challenge keeps the old verdict until a new one is accepted and leaves an item
+the person placed where they put it.
 
-On the posting side, the line-anchor check runs one diff per distinct path,
-batched in one turn, and a return to the check step reuses output already in
-the conversation. Drafting straight into the preview needed no change: the
-posting.md restructure already shows drafts only once, in the preview. A
-lighter head re-check before posting (a filtered PR list instead of `get`)
-was rejected: it saves little and adds a fallback path to the most
-safety-sensitive step.
+## Follow-up reviews
 
-## Invocation: named plugin workflow, not `scriptPath`
+Follow-up mode recognises a PR you reviewed before by your login (against
+thread authors and submitted reviews; skipped on your own PR, where your
+threads are author notes). The follow-up verifier checks each earlier thread
+and review-summary ask against the head and returns one verdict each; it judges
+which summary asks a later review withdrew, since encoding GitHub's review
+states in code kept missing combinations. Code picks the baseline commit,
+skipping the empty COMMENTED reviews that thread replies create. When only
+bodyless reviews exist (inline-only), it takes the one at the head you last
+acted on (per-PR memory), else the oldest, so a later reply never moves it.
 
-The workflow script is registered in `plugin.json` under `workflows`, so the
-skill launches it by name (`pr-review-toolkit:review-pr-analysis`) and Claude
-Code loads the file as trusted plugin content. Claude Code 2.1.251 hardened
-the Workflow tool to reject a `scriptPath` outside the session's readable set
-(working directory and added directories), and the plugin cache is outside
-that set; name-mode invocation is the supported path. The skill keeps a
-`scriptPath` fallback for older versions that predate plugin workflows.
+Delta-first: on a follow-up the lenses review only the PR files whose content
+differs between the baseline and the head (a tree-to-tree diff, so a rebased
+branch still has a delta while the old commit can be read; one fetch of it is
+tried). The baseline is your last review on GitHub, else the head of the last
+run in which you posted or dismissed something (per-PR memory, which also
+covers your own PRs). A missing baseline makes a full review, said on the
+board; Review everything runs one on demand. On a full follow-up review,
+non-critical findings on code unchanged since your review route to Other.
 
-The workflow's `meta.name` is deliberately not `review-pr`: named workflows
-surface as slash commands under `<plugin>:<workflow-name>`, and a workflow
-named `review-pr` would shadow the skill's `/pr-review-toolkit:review-pr`
-entry, dispatching bare workflow invocations without the skill's preflight
-(PR resolution, head verification, base fetch, pinned merge-base).
+## Persistence
 
-## Follow-up mode
+| What | Where | Why there |
+| --- | --- | --- |
+| The live run | `$.state`, session | What the pane draws; survives a hot reload |
+| Its latest state | the plugin data folder, after every change | What `--resume` rebuilds from |
+| Resume pointer | `$.state` kept with the transcript, and a session-keyed file in the data folder | A kept value is capped at 100,000 characters, so it names the run instead of holding it; the file covers a resume where the kept value does not come back |
+| Run record | the data folder, one file per stage reached | Run timings, per-agent cost, and inputs for later tuning |
+| Per-PR memory | `$.store`, one key per PR | Shared by sessions; compact entries, evicted after 90 days, since the store is capped at 4 MiB in all |
+| Style examples | `$.store`, one key | The last ten first-draft → posted pairs that differ, each with the Reword instructions behind it and at most three from one post; five go with each draft request |
 
-2.4 recognises a PR the user has reviewed before. Each choice below was the
-lighter of the alternatives considered.
+The run's inputs (threads, reviews, manifests, follow-up context, earlier
+findings) live in the one run value rather than a separate one: every pure
+function takes the run whole, and two values would have to be kept in step at
+every write.
 
-**Detection by login, not by argument.** The skill calls `get_me` once and
-the workflow matches that login against thread authors and submitted
-reviews (`get_reviews` exposes `commit_id`, `state`, `user.login`,
-`submitted_at` per review; `get_review_comments` exposes `author`,
-`is_resolved`, `is_outdated` per thread). A `--follow-up` flag would have
-been cheaper to build and something else to remember; the board says what
-it detected, so a wrong detection is visible rather than silent. Detection
-is skipped when the login is the PR author's: an author's own threads and
-commented reviews are notes on their change, and treating them as a review
-would demote findings on code nobody else has reviewed.
+A resumed run settles with what its agents had reported: agents that were
+running are gone, a run still finding groups what landed, a challenge in flight
+settles, a draft request goes back to the board (or the preview it was
+rewording), and a run found mid-post ends as interrupted. A checkout that is
+gone or has moved makes the board read-only. The pointer is accepted only for
+the plugin's own data folder (the transcript is editable), and a state that
+cannot be saved drops the pointer, so a resume never brings back an older
+state: the posting state is saved before the first GitHub write.
 
-**Delta anchored on the last reviewed commit.** The user's latest submitted
-review carries the commit it was made against. `reviewedCommit..headSha` is
-exactly what changed since they looked, and the head checkout can diff it
-with the same read-only git the specialists already use. The reviewed
-commit is remote data validated to a SHA before it reaches a git command,
-and after a force-push it may be missing or, if the old object survives
-locally, no longer an ancestor of the head. Only the verifier touches this
-range: it checks `git merge-base --is-ancestor` once and, when that fails,
-judges from current code with `delta.available` false, so nothing is
-demoted. Specialists never see the delta and review the full PR as on a
-first review.
+## The preview is the plan that posts
 
-**Demotion with a reason, not a higher bar.** "Be less picky" was first
-modelled as raising the recommended threshold from confidence 80 to 90.
-Rejected: specialist confidence is loosely calibrated, so a higher cut
-mostly reshuffles findings at random. The signal that actually tracks
-re-litigation is whether the finding's code changed since the user
-reviewed it. The verifier returns the delta's changed hunks once, and after
-synthesis the workflow tags each merged finding (`changedSinceLastReview`)
-from its location in JS; routing then demotes non-critical findings on
-unchanged code to Other findings with a `routingNote`. Only a known-false
-tag demotes; an unknown delta never does. An earlier cut had every
-specialist run the delta git itself and tag its own findings, which meant
-three separate ancestry checks and tri-state merge rules for duplicate
-findings; tagging after the merge needs neither. Nothing is filtered out at
-the source: the board shows the demoted finding and its reason, and the
-user can promote it. Asking the board for "too picky" demotes every
-non-critical recommended finding whose tag is not `true`, which includes
-untagged ones, rather than applying a confidence cut, for the same
-calibration reason.
+Accepting drafts fixes a posting plan: each line comment is checked against the
+PR diff's hunks (git's default context, which matches what GitHub shows), a line
+draft outside the diff posts as a file comment (GitHub takes a line comment only
+on a diff line, and a file comment keeps it threaded on the file), or in the
+review body when the file is unchanged or its diff unreadable, and the pane
+renders exactly that plan. Post sends the plan and nothing else, and refuses
+when the run's plan or event differs from what the pane drew. Post is the sole
+approval and has no single-key shortcut: a pane that holds the keyboard presses
+buttons by hotkey, and the pane takes the keyboard only from the person's own
+`/review-board`.
 
-**Overlap is an annotation, not a section.** 2.0–2.3 routed any finding
-with `existingReviewOverlap.status === 'overlaps'` into a separate
-"Related to existing threads" section regardless of severity, so a finding
-that deserved posting was easy to miss beside the recommended list. Overlap
-now stays on the item, decides only that a selected finding posts as a
-thread reply, and is shown as a tag; `already_covered` still leaves
-Recommended because posting it would be noise.
+Posting is cautious about what it cannot confirm. GitHub's MCP server reports
+transport failures and some 5xx answers given after GitHub acted as errors like
+any refusal, so a write counts as refused only on a 4xx. A reply or a
+single-shot review create that fails any other way counts as possibly posted
+and is never sent again, as does a submit whose cleanup delete also fails.
 
-**The verifier judges which asks still apply.** It receives the user's
-threads and the text of every review summary they submitted, oldest first,
-and returns one verdict per thread and per summary ask that still stands.
-An earlier cut decided in JS which summaries were still in force (latest
-approve or request-changes and everything after, dismissed reviews
-skipped); each review round found another GitHub state combination it
-mishandled. Reading a sequence of reviews and telling which requests a
-later one withdrew is a judgement call, and the verifier is already making
-judgement calls. JS still picks the baseline commit, skipping the empty
-COMMENTED review GitHub creates for each standalone thread reply so that
-replying does not move it. The exception is a reviewer with threads and no
-substantive review: an inline-only review is indistinguishable from a
-reply, so the latest empty COMMENTED review is the baseline and a later
-reply can move it.
+## Token efficiency
 
-**The verifier is a prompt, not an agent file.** Verifying the user's own
-threads needs exactly the specialist's tool surface (read-only git, Read,
-Grep, Glob) and nothing else, so it runs on
-`pr-review-analysis-readonly` with its own prompt and schema in the same
-fan-out. `parallel()` resolves a failed thunk to `null`, so a verifier
-failure degrades to unverifiable verdicts instead of aborting the review.
-Thread identity and state on each `P` item come from the collector record;
-only the verdict comes from the verifier, so ids are stable whatever it
-returns.
+- The PR body rides in every agent's prompt on every turn, so HTML comments and
+  extra whitespace go and it is capped at 5,000 characters, inside JSON.
+- Other authors' threads reach grouping trimmed to their gist (details blocks
+  collapsed to their summary, capped bodies, the last three replies); your own
+  go whole.
+- The patch is inlined in the finder's prompt up to 60,000 characters, else
+  each finder reads it per file.
+- Lenses return at most two positive observations, and grouping keeps them by
+  index.
+- Every lens runs at medium effort on opus; the refuter that checks it runs at
+  high.
+- Considered and rejected: trimming the upstream-derived personas further
+  (unmeasured quality risk), handing finders a selector-chosen subset of files
+  (one slip drops a file from every lens), and running narrow lenses together
+  in one agent (breaks per-lens effort and attribution).
 
-**Threads are awaited before the fan-out.** 2.3 awaited the collector after
-the specialists so its latency hid behind theirs. The verifier runs in the
-fan-out and needs the user's threads, so the await moved ahead of it. The
-collector is a high-effort Haiku call running alongside the Sonnet selector,
-which is awaited there anyway, so the added wait is small.
+## Lens personas
+
+The personas derive from Anthropic's pr-review-toolkit agents (Apache-2.0).
+They are kept as trimmed today: upstream's invocation examples, scoring rubric
+and output-format sections are left out, since the finder contract replaces
+them. `lenses/UPSTREAM.json` records the upstream blob each was trimmed from
+(diffed once against the trimmed copies when recorded); the lens drift workflow
+fails when an upstream file changes, which is the cue to diff it and carry over
+what matters.
+
+## Platform facts (probed on Claude Code 2.1.334)
+
+Before the engine was built, a throwaway probe mod loaded with `--plugin-dir`
+into a `claude --worktree <pr-url>` session recorded what each call does, with
+Haiku agents. The engine rests on these results:
+
+| # | Question | Result |
+| --- | --- | --- |
+| 0 | A mod command as the trailing argument of `claude --worktree <url> /<command>` | Runs. A hook that starts work detached (`void`) and returns is answered at once; the work goes on, `$` still valid. |
+| 1 | Register an agent type, then spawn it | A type registered at `session.start` spawns from a later hook; one registered inside a hook spawns from that same hook. |
+| 2 | Agent reports | Every report reaches `agent.report` (status `completed`, `stopped`). Answering `{ consumed }` leaves nothing in the main conversation: no report, no completion notice, no warning. |
+| 3 | Parallel spawns and correlation | Three spawns from detached command work resolve in under 200 ms. `turn.complete`, `agent.report`, and every mod-tool call (`tool.call`'s `e.agentId`) carry the spawned `agentId`. Past `$.agent.limits().concurrent` (20) `$.agent.spawn` **rejects** (`$.agent.spawn refused: 20 spawns are running at once`): no queue, no `{ deny }`, so the mod queues. `isBackgroundEnabled: true`, `depth: 3`. |
+| 4 | Agent type fields | `tools` holds (Bash refused when not listed); `omitClaudeMd` holds (no CLAUDE.md block); `effort` shows on `$.agent.list()`; `maxTurns: 2` stopped after two tool calls. Agents also get `SubagentHandback` and `advisor` beyond `tools`. Mod tools registered `isDeferred: false` are callable without ToolSearch. `Read`/`Grep` inside the session folder are `allow` with no prompt; outside it they are `ask`. |
+| 4 | How a run ends | Normal: report `completed`, then `turn.complete` `reason: 'answer'` (its `answer` empty when the report went through `SubagentHandback`). `maxTurns` stop: indistinguishable from a normal end (`answer`, report `completed` with the engine's "ended without delivering a report" note); only the missing deposit tells. `TaskStop`: `turn.complete` `reason: 'aborted'` first, then report `stopped`. Event order is not fixed. |
+| 4 | Model ids | `$.agent.spawn({ model })` accepts only `sonnet`, `opus`, `haiku`, `fable` (anything else is a validation `{ deny }`), so a configured model id goes on the registered type. |
+| 5 | `TaskStop` by agent id via `$.tool.call` | Stops a mod-spawned agent (`Successfully stopped task`); `$.agent.list()` then says `killed`. |
+| 6 | `$.model.complete({ schema })`, direct API | `isSchemaApplied: true`, valid JSON. |
+| — | Per-agent cost | At `turn.complete`, `$.agent.list()` still holds the agent with `usage` and `cost.usd` (status may still read `running`). |
+| — | Plugin data folder | `CLAUDE_PLUGIN_DATA` from `$.process.hookEnv()` is writable and reads back; `CLAUDE_CODE_SESSION_ID` is in the same environment. |
+| 1 | Spawns away from a main-loop hook | A spawn from a subagent's `turn.complete` hook and one from a `$.clock.every` tick both start (depth 1). |
+| 4 | A registered type's `model` | A full id (`claude-haiku-5-5`) runs. A bogus id spawns (an `agentId` comes back), then ends with `turn.complete` `reason: 'error'`, report `failed` with empty text, `$.agent.list()` `failed`, cost 0. |
+| 4 | `disallowedTools: ['advisor']` | Not honored: the agent still lists `advisor`. |
+
+Not probed, so handled defensively: `$.ui.view` for a mod-spawned agent is
+wired to a pane press only (the one input it answers); the advisor tool is
+withheld from the review's agents by `tool.offer`; a resume writes both a kept
+and a session-keyed pointer, so either one surviving is enough; `/clear` stops
+the run's agents itself; and structured calls behind a gateway state their
+shape in the prompt and validate in code whether or not the schema applied.
