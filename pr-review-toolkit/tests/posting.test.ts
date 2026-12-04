@@ -124,7 +124,7 @@ test('the review body keeps draft order: body drafts as written, moved line draf
 })
 
 test('a reply carries its target, the ids it covers, and the thread it lands on', () => {
-  const plan = planPosting({ ...baseRun, selected: ['F3', 'F4', 'P1'] }, [
+  const plan = planPosting({ ...baseRun, selected: ['F3', 'F4', 'P1'], replyOnThread: ['F3'] }, [
     { id: 'F3', kind: 'reply', commentId: 7, body: 'r3' },
     merged,
   ], {})
@@ -134,8 +134,27 @@ test('a reply carries its target, the ids it covers, and the thread it lands on'
     { id: 'F4', covers: ['F4', 'P1'], commentId: 9, body: 'r', threadPath: 'c.go', threadLine: 12 },
   ])
   expect(plan.body).toBe('')
+  expect(plan.newThreads).toEqual([])
   expect(plan.headSha).toBe(HEAD)
   expect(plan.mergeBase).toBe(MB)
+})
+
+test('a reply on a resolved thread posts as a new comment linking it, placed as a line draft is', () => {
+  const run = { ...baseRun, selected: ['F3'] }
+  const reply: Draft = { id: 'F3', kind: 'reply', commentId: 7, body: 'r3' }
+  const lead = 'Following up on [a resolved thread](https://github.com/o/r/pull/1#discussion_r7):\n\nr3'
+  const inDiffPlan = planPosting(run, [reply], { 'b.go': [[1, 10]] })
+  expect(inDiffPlan.replies).toEqual([])
+  expect(inDiffPlan.lineComments).toEqual([{ id: 'F3', covers: ['F3'], path: 'b.go', line: 5, body: lead }])
+  expect(inDiffPlan.newThreads).toEqual([{ id: 'F3', commentId: 7 }])
+  expect(planPosting(run, [reply], { 'b.go': [[20, 30]] }).lineComments[0]).toMatchObject({ path: 'b.go', line: 5, subject: 'file' })
+  const untouched = planPosting(run, [reply], { 'b.go': [] })
+  expect(untouched.body).toBe('`b.go:5`: ' + lead)
+  expect(untouched.bodyCovers).toEqual(['F3'])
+  // An outdated thread's line is not one of the head: it never anchors there.
+  const outdated = structuredClone(board)
+  outdated.recommendedToPost[2].existingReviewOverlap.isOutdated = true
+  expect(planPosting({ ...run, board: outdated }, [reply], { 'b.go': [[1, 10]] }).lineComments[0]).toMatchObject({ path: 'b.go', line: 5, subject: 'file' })
 })
 
 test('a body draft that merges a finding and its follow-up item covers both', () => {
@@ -175,20 +194,20 @@ const ok = (stdout: string): ProcResult => ({ exitCode: 0, stdout, stderr: '' })
 test('buildPlan diffs each line path once over the pinned range with default context', async () => {
   // Default context: the hunk spans the change and three lines either side (10..16).
   const body = ' c\n c\n c\n+x\n c\n c\n c\n'
-  const g = gitStub({ 'a.go': ok(diffOf('a.go', '@@ -10,6 +10,7 @@') + body) })
-  const plan = await buildPlan(g.io, baseRun, [
+  const g = gitStub({ 'a.go': ok(diffOf('a.go', '@@ -10,6 +10,7 @@') + body), 'b.go': ok('') })
+  // F3's reply targets a resolved thread on b.go: its path is diffed too, whichever way it posts.
+  const plan = await buildPlan(g.io, { ...baseRun, selected: ['F1', 'F2', 'F3', 'F4', 'P1'], replyOnThread: ['F3'] }, [
     { id: 'F1', kind: 'line', path: 'a.go', line: 10, body: 'context line' },
     { id: 'F2', kind: 'line', path: 'a.go', line: 40, body: 'far' },
+    { id: 'F3', kind: 'reply', commentId: 7, body: 'r3' },
     merged,
   ])
-  expect(g.runs).toEqual([{
-    argv: ['git', '-c', 'core.quotePath=false', '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '--no-color',
-      '--src-prefix=a/', '--dst-prefix=b/', '-U3', '--inter-hunk-context=0', `${MB}..${HEAD}`, '--', 'a.go'],
-    cwd: '/w',
-  }])
+  const argv = (path: string) => ['git', '-c', 'core.quotePath=false', '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '--no-color',
+    '--src-prefix=a/', '--dst-prefix=b/', '-U3', '--inter-hunk-context=0', `${MB}..${HEAD}`, '--', path]
+  expect(g.runs).toEqual([{ argv: argv('a.go'), cwd: '/w' }, { argv: argv('b.go'), cwd: '/w' }])
   expect(plan.lineComments.map((c) => [c.id, c.line, c.subject])).toEqual([['F1', 10, undefined], ['F2', 40, 'file']])
   expect(plan.moved).toEqual([{ id: 'F2', path: 'a.go', line: 40, reason: 'outside-diff', to: 'file' }])
-  expect(plan.replies.map((r) => r.id)).toEqual(['F4'])
+  expect(plan.replies.map((r) => r.id)).toEqual(['F3', 'F4'])
 })
 
 test('buildPlan: a truncated diff, a failing git, or a git that cannot run leaves the anchors unknown', async () => {
@@ -271,7 +290,7 @@ test('a PR that cannot be re-read stops posting before any write', async () => {
 })
 
 test('a failed reply stops before the review and names what posted', async () => {
-  const run = planned([{ id: 'F3', kind: 'reply', commentId: 7, body: 'r3' }, merged, lineIn], undefined, { selected: ['F1', 'F3', 'F4', 'P1'] })
+  const run = planned([{ id: 'F3', kind: 'reply', commentId: 7, body: 'r3' }, merged, lineIn], undefined, { selected: ['F1', 'F3', 'F4', 'P1'], replyOnThread: ['F3'] })
   const g = github({ add_reply_to_pull_request_comment: (a: Record<string, unknown>) => (a.commentId === 9 ? refused('Validation Failed') : 'ok') })
   const out = await postReview(g.io, run)
   expect(g.keys()).toEqual(['pull_request_read:get', 'add_reply_to_pull_request_comment', 'add_reply_to_pull_request_comment'])

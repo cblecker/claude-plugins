@@ -43,9 +43,17 @@ export async function pathHunks(io: Io, run: Pick<RunState, 'mergeBase' | 'pr' |
   }
 }
 
-// The hunks of every path a line draft names, one diff per path, run together.
+// The hunks of every path a line draft or a resolved thread's reply names, one diff per
+// path, run together. A resolved thread's path is read whichever way its reply posts, so
+// the preview's toggle has its anchor either way.
 async function draftHunks(io: Io, run: RunState, drafts: Draft[]): Promise<HunksByPath> {
-  const paths = [...new Set(drafts.filter((d) => d.kind === 'line' && d.path).map((d) => d.path!))]
+  const linePaths = drafts.filter((d) => d.kind === 'line' && d.path).map((d) => d.path!)
+  const threadPaths = drafts.flatMap((d) => {
+    if (d.kind !== 'reply' || d.commentId === undefined) return []
+    const t = replyThread(run, [d.id, ...(d.alsoCovers ?? [])], d.commentId)
+    return t.isResolved === true && t.threadPath ? [t.threadPath] : []
+  })
+  const paths = [...new Set([...linePaths, ...threadPaths])]
   // Paths are model text: a null-prototype map cannot be confused by `__proto__`.
   const out: HunksByPath = Object.create(null)
   await Promise.all(paths.map(async (path) => { out[path] = await pathHunks(io, run, path) }))
@@ -59,19 +67,24 @@ function codeSpan(text: string): string {
   return longest ? `${fence} ${text} ${fence}` : fence + text + fence
 }
 
+type ReplyThread = Pick<PlannedReply, 'threadPath' | 'threadLine' | 'isResolved'>
+
 // The thread a reply lands on, from the covered board item it targets (the board took
-// those fields from the collected thread record).
-function replyThread(run: RunState, covers: string[], commentId: number): Pick<PlannedReply, 'threadPath' | 'threadLine' | 'isResolved'> {
-  const out: Pick<PlannedReply, 'threadPath' | 'threadLine' | 'isResolved'> = {}
+// those fields from the collected thread record). isOutdated is kept apart: it only
+// says whether threadLine is a line of the reviewed head.
+function replyThread(run: RunState, covers: string[], commentId: number): ReplyThread & { isOutdated?: boolean } {
+  const out: ReplyThread & { isOutdated?: boolean } = {}
   for (const id of covers) {
     const item = selectedItem(run, id)
     if (!item || replyTarget(item) !== commentId) continue
+    const o = 'ask' in item ? undefined : item.existingReviewOverlap
     const t = 'ask' in item
-      ? { path: item.path, line: item.line, isResolved: item.isResolved }
-      : { path: item.existingReviewOverlap?.threadPath, line: item.existingReviewOverlap?.threadLine, isResolved: item.existingReviewOverlap?.isResolved }
+      ? { path: item.path, line: item.line, isResolved: item.isResolved, isOutdated: item.isOutdated }
+      : { path: o?.threadPath, line: o?.threadLine, isResolved: o?.isResolved, isOutdated: o?.isOutdated }
     if (t.path) out.threadPath = t.path
     if (t.line !== undefined) out.threadLine = t.line
     if (t.isResolved !== undefined) out.isResolved = t.isResolved
+    if (t.isOutdated !== undefined) out.isOutdated = t.isOutdated
     break
   }
   return out
@@ -83,37 +96,55 @@ function replyThread(run: RunState, covers: string[], commentId: number): Pick<P
 // every line draft on a file the diff does not touch or whose diff could not be read (a
 // path missing from hunksByPath counts as unread), in draft order. Drafts for items
 // already posted are left out, so a reword after a partial post never sends them again.
+// A reply whose thread is resolved posts as a new comment on the thread's line, placed as
+// a line draft is and linking the thread, unless its id is in run.replyOnThread.
 export function planPosting(run: RunState, drafts: Draft[], hunksByPath: HunksByPath): PostingPlan {
   const posted = new Set(run.posted)
   const plan: PostingPlan = {
     headSha: run.pr.headSha, mergeBase: run.mergeBase,
-    replies: [], lineComments: [], body: '', bodyCovers: [], moved: [], alreadyPosted: [],
+    replies: [], lineComments: [], body: '', bodyCovers: [], moved: [], alreadyPosted: [], newThreads: [],
   }
   const body: string[] = []
+  const onThread = new Set(run.replyOnThread)
+  // A line comment on its line when the line is in the diff; else a file comment, or in
+  // the review body when the PR does not change the file or its diff could not be read.
+  // onLine false: the line is not one of the reviewed head (an outdated thread's), so it
+  // never anchors there.
+  const anchor = (id: string, covers: string[], path: string, line: number, text: string, onLine = true) => {
+    const hunks = Object.hasOwn(hunksByPath, path) ? hunksByPath[path] : null
+    if (onLine && Array.isArray(hunks) && inDiff(hunks, line)) {
+      plan.lineComments.push({ id, covers, path, line, body: text })
+      return
+    }
+    const located = `${codeSpan(`${path}:${line}`)}: ${text.trim()}`
+    if (hunks?.length) {
+      plan.lineComments.push({ id, covers, path, line, body: located, subject: 'file' })
+      plan.moved.push({ id, path, line, reason: 'outside-diff', to: 'file' })
+      return
+    }
+    plan.moved.push({ id, path, line, reason: Array.isArray(hunks) ? 'outside-diff' : 'diff-unavailable' })
+    body.push(located)
+    plan.bodyCovers.push(...covers)
+  }
   for (const d of drafts) {
     const covers = [d.id, ...(d.alsoCovers ?? [])]
     if (covers.some((id) => posted.has(id))) { plan.alreadyPosted.push(...covers); continue }
     if (d.kind === 'reply' && d.commentId !== undefined) {
-      plan.replies.push({ id: d.id, covers, commentId: d.commentId, body: d.body, ...replyThread(run, covers, d.commentId) })
+      const { isOutdated, ...thread } = replyThread(run, covers, d.commentId)
+      if (thread.isResolved !== true || onThread.has(d.id)) {
+        plan.replies.push({ id: d.id, covers, commentId: d.commentId, body: d.body, ...thread })
+        continue
+      }
+      // A reply in a resolved thread stays collapsed, so it posts as a new comment linking it.
+      plan.newThreads!.push({ id: d.id, commentId: d.commentId })
+      const url = `https://github.com/${run.pr.owner}/${run.pr.repo}/pull/${run.pr.number}#discussion_r${d.commentId}`
+      const text = `Following up on [a resolved thread](${url}):\n\n${d.body.trim()}`
+      if (thread.threadPath && thread.threadLine) anchor(d.id, covers, thread.threadPath, thread.threadLine, text, isOutdated !== true)
+      else { body.push(text); plan.bodyCovers.push(...covers) }
       continue
     }
-    if (d.kind === 'line' && d.path && d.line) {
-      const hunks = Object.hasOwn(hunksByPath, d.path) ? hunksByPath[d.path] : null
-      if (Array.isArray(hunks) && inDiff(hunks, d.line)) {
-        plan.lineComments.push({ id: d.id, covers, path: d.path, line: d.line, body: d.body })
-        continue
-      }
-      const located = `${codeSpan(`${d.path}:${d.line}`)}: ${d.body.trim()}`
-      if (hunks?.length) {
-        plan.lineComments.push({ id: d.id, covers, path: d.path, line: d.line, body: located, subject: 'file' })
-        plan.moved.push({ id: d.id, path: d.path, line: d.line, reason: 'outside-diff', to: 'file' })
-        continue
-      }
-      plan.moved.push({ id: d.id, path: d.path, line: d.line, reason: Array.isArray(hunks) ? 'outside-diff' : 'diff-unavailable' })
-      body.push(located)
-    } else {
-      body.push(d.body.trim())
-    }
+    if (d.kind === 'line' && d.path && d.line) { anchor(d.id, covers, d.path, d.line, d.body); continue }
+    body.push(d.body.trim())
     plan.bodyCovers.push(...covers)
   }
   plan.body = body.join('\n\n')

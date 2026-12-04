@@ -646,6 +646,12 @@ const lineHeader = (c: PlannedLineComment, posted: boolean): string =>
 const replyThread = (r: PlannedReply): string =>
   r.threadPath ? `the thread on ${where(r.threadPath, r.threadLine)}` : `comment ${r.commentId}`
 
+// A reply on a resolved thread posts as a new comment linking it by default; this button
+// switches it back to a reply on the thread, or to a new comment again.
+const RESOLVED_NOTE = 'Its thread is resolved, so this posts as a new comment linking it.'
+const newThreadNote = (id: string): ViewNode =>
+  row([dim(`${id}: ${RESOLVED_NOTE}`), button(`onthread-${id}`, 'reply on the thread instead', { dimColor: true })], { gap: 2, flexWrap: 'wrap' })
+
 const EVENT_WORDS: Record<ReviewEvent, string> = { COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes', APPROVE: 'Approve' }
 const EVENT_STYLE: Record<ReviewEvent, Omit<Span, 'text'>> = { COMMENT: {}, REQUEST_CHANGES: { color: 'error' }, APPROVE: { color: 'success' } }
 
@@ -691,6 +697,7 @@ function previewView(run: RunState, opts: Required<ViewOptions>): ViewNode {
   const posted = (covers: string[]): boolean => covers.some((id) => isPosted(run, id))
   const caveat = run.event === 'APPROVE' ? approvalCaveat(run) : null
   const missing = noReplyTarget(run)
+  const converted = new Set((plan.newThreads ?? []).map((t) => t.id).filter((id) => !isPosted(run, id)))
   // Replies with no line or body content submit no review, whatever event is chosen.
   const repliesAlone = plan.replies.length > 0 && !plan.lineComments.length && !plan.body.trim() && !submittedEvent(run)
   return column([
@@ -714,13 +721,18 @@ function previewView(run: RunState, opts: Required<ViewOptions>): ViewNode {
     run.drafts.length ? input('reword', 'Reword:', 'tell Claude what to change in the drafts', 'send') : null,
     plan.lineComments.length ? column([
       rule(`Line comments (${plan.lineComments.length})`, opts.columns),
-      ...plan.lineComments.map((c) => column([text(lineHeader(c, posted(c.covers)), { bold: true }), column([text(c.body)], { paddingLeft: 2 })], { marginTop: 1 })),
+      ...plan.lineComments.map((c) => column([
+        text(lineHeader(c, posted(c.covers)), { bold: true }),
+        converted.has(c.id) ? newThreadNote(c.id) : null,
+        column([text(c.body)], { paddingLeft: 2 }),
+      ], { marginTop: 1 })),
     ], { marginTop: 1 }) : null,
     plan.replies.length ? column([
       rule(`Thread replies (${plan.replies.length})`, opts.columns),
       ...plan.replies.map((r) => column([
         text(`${r.covers.join(', ')} · reply on ${replyThread(r)}${posted(r.covers) ? ' — already posted' : ''}`, { bold: true }),
         r.isResolved === true ? warn('Target thread is resolved — the reply stays collapsed and the PR author may not see it.') : null,
+        r.isResolved === true && !posted(r.covers) ? button(`onthread-${r.id}`, 'post as a new comment instead', { dimColor: true }) : null,
         r.isResolved === undefined ? dim('(thread resolution state unknown — a resolved thread keeps this reply collapsed)') : null,
         column([text(r.body)], { paddingLeft: 2 }),
       ], { marginTop: 1 })),
@@ -733,6 +745,7 @@ function previewView(run: RunState, opts: Required<ViewOptions>): ViewNode {
       ...plan.moved.map((m) => dim(m.reason === 'outside-diff'
         ? `${m.id}: ${m.path}:${m.line} is outside the PR diff, so it posts ${m.to === 'file' ? 'as a file comment' : 'in the review body'}.`
         : `${m.id}: the PR diff of ${m.path} could not be read, so ${m.path}:${m.line} posts in the review body.`)),
+      ...plan.bodyCovers.filter((id) => converted.has(id)).map(newThreadNote),
       ...missing.map((id) => warn(`${id} has no reply target: it posts as a new comment, not on its existing thread.`)),
       plan.alreadyPosted.length ? dim(`Left out, already posted: ${plan.alreadyPosted.join(', ')}.`) : null,
     ], { marginTop: 1 }),
@@ -878,6 +891,18 @@ export function backToBoard(run: RunState | null): RunState | null {
   const { plan: _plan, error: _error, ...rest } = run
   const approvalOnly = run.event === 'APPROVE' && run.drafts.length === 0
   return { ...rest, stage: 'board', drafts: [], ...(approvalOnly ? { event: null } : {}) }
+}
+
+// The reply-on-thread toggle for a reply draft whose thread is resolved: on, it posts as
+// a reply on that thread; off (the default), as a new comment linking it. Unchanged unless
+// the preview's plan holds the draft either way; the caller rebuilds the plan.
+export function toggleReplyOnThread(run: RunState | null, id: string): RunState | null {
+  const plan = run?.plan
+  if (!run || run.stage !== 'preview' || !plan || isPosted(run, id)) return run
+  const known = (plan.newThreads ?? []).some((t) => t.id === id) || plan.replies.some((r) => r.id === id && r.isResolved === true)
+  if (!known) return run
+  const on = run.replyOnThread ?? []
+  return { ...run, replyOnThread: on.includes(id) ? on.filter((x) => x !== id) : [...on, id] }
 }
 
 // Back to a preview whose reword is still out (its plan is kept while Claude redrafts).

@@ -74,10 +74,12 @@ export type MovedDraft = { id: string; path: string; line: number; reason: 'outs
 // headSha/mergeBase: the range the anchors were checked against. body: the review body as it
 // posts (body drafts and line drafts moved to it, in draft order); bodyCovers: the ids it posts for.
 // alreadyPosted: ids whose drafts were left out because they had posted already.
+// newThreads: reply drafts whose thread is resolved, posted as a new comment linking it.
 export type PostingPlan = {
   headSha: string; mergeBase: string
   replies: PlannedReply[]; lineComments: PlannedLineComment[]
   body: string; bodyCovers: string[]; moved: MovedDraft[]; alreadyPosted: string[]
+  newThreads?: { id: string; commentId: number }[]
 }
 // Where a run stands. The first five are the working stages: the review is still being made.
 export type Stage = 'preparing' | 'selecting' | 'finding' | 'grouping' | 'challenging' | 'board' | 'drafting' | 'preview' | 'posting' | 'done' | 'failed'
@@ -85,7 +87,7 @@ export type Stage = 'preparing' | 'selecting' | 'finding' | 'grouping' | 'challe
 export type ChangeSummary = { scale: string; changedFileCount?: number; additions?: number; deletions?: number; notableAreas: string[]; shapeUnavailable: boolean }
 // An existing review thread a board item matches. The thread's identity comes from the
 // collected thread record, never from the model: commentId is the reply target.
-export type ReviewOverlap = { status: 'overlaps' | 'already_covered'; commentId?: number; isResolved?: boolean; threadAuthor?: string; threadPath?: string; threadLine?: number; rationale?: string }
+export type ReviewOverlap = { status: 'overlaps' | 'already_covered'; commentId?: number; isResolved?: boolean; isOutdated?: boolean; threadAuthor?: string; threadPath?: string; threadLine?: number; rationale?: string }
 // What the rubric made of a board item's challenge.
 export type ItemVerdict = RefuteVerdict | 'contested' | 'failed' | 'not-challenged' | 'unanchored'
 // A board item: one group, built from its members and its refutation. `flags` are the
@@ -158,6 +160,8 @@ export type RunState = {
   rewords?: string[]
   // plan: what posts, fixed with the drafts. error in 'preview' or 'done': the last post's failure.
   plan?: PostingPlan
+  // Reply drafts on a resolved thread the person chose to post on that thread, not as a new comment.
+  replyOnThread?: string[]
   // Where this run's record is written (the plugin data folder); absent when it is not.
   recordDir?: string
   // Set on a run restored by --resume whose checkout is gone or has moved: the board is

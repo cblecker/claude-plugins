@@ -12,7 +12,7 @@ import { acceptDrafts, cleanDrafts, draftPrompt, draftsRejection, NO_BOARD, sele
 import { buildPlan, finishPosting, postReview, startPosting, submittedEvent } from './lib/posting'
 import type { PostResult, ShownPreview } from './lib/posting'
 import { cancelRun, INTERRUPTED, recoverPosting } from './lib/cleanup'
-import { applyKey, askPrompt, DRAFTING_RULES, drawView, PANE_ID, rewordPrompt, startDrafting, startReword, view } from './lib/pane'
+import { applyKey, askPrompt, DRAFTING_RULES, drawView, PANE_ID, rewordPrompt, startDrafting, startReword, toggleReplyOnThread, view } from './lib/pane'
 import { agentEnded, begin, challenge, checked, grouped, prepared, selected, skipChallenges, slotGroups, spawnDescription, spawned, spawnName, stopAll, tick, unchecked } from './lib/machine'
 import type { Ended, Limits, SpawnOutcome, Step } from './lib/machine'
 import { agentSpecs, isOurType, lensType, REFUTER_TYPE, TOOL, typeName, VERIFIER_TYPE } from './lib/agents'
@@ -524,9 +524,23 @@ async function cancel($: EngineInterface) {
   for (const id of stops) if (id) stopAgent($, id)
 }
 
+// The reply-on-thread toggle: the plan is rebuilt from the same drafts (its anchors need
+// git), and stored only while the run still previews those drafts on the same range.
+async function onThread($: EngineInterface, id: string) {
+  const run = await getRun($)
+  const toggled = toggleReplyOnThread(run, id)
+  if (!toggled || toggled === run) return
+  const plan = await buildPlan(makeIo($), toggled, toggled.drafts)
+  const drafts = JSON.stringify(toggled.drafts)
+  await setRun($, (r) => (r?.stage === 'preview' && r.pr.headSha === plan.headSha && r.mergeBase === plan.mergeBase && JSON.stringify(r.drafts) === drafts
+    ? { ...r, replyOnThread: toggled.replyOnThread, plan }
+    : r))
+}
+
 async function press($: EngineInterface, key: string, shown: ShownPreview | null) {
   try {
     if (key === 'draft') await draft($)
+    else if (key.startsWith('onthread-')) await onThread($, key.slice('onthread-'.length))
     else if (key === 'post') await post($, shown)
     else if (key === 'cancel') await cancel($)
     else if (key === 'skip-challenges') await dispatch($, (r, l) => skipChallenges(r, l))
