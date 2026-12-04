@@ -86,13 +86,14 @@ function replyThread(run: RunState, covers: string[], commentId: number): Pick<P
   return out
 }
 
-// The location of the first covered finding that has one: a path, and a line of the
-// reviewed head. A thread's own line is never used as an anchor: the read tool does not
-// say which side of the diff it is on, so it may be a line of the base.
-function headAnchor(run: RunState, covers: string[]): { path: string; line?: number } | undefined {
+// The line of the reviewed head that the first covered finding with one names. A
+// thread's own line is never used as an anchor: the read tool does not say which side
+// of the diff it is on, so it may be a line of the base.
+function headAnchor(run: RunState, covers: string[]): { path: string; line: number } | undefined {
   for (const id of covers) {
     const item = selectedItem(run, id)
-    if (item && !('ask' in item) && item.location?.path) return item.location
+    const at = item && !('ask' in item) ? item.location : undefined
+    if (at?.path && at.line) return { path: at.path, line: at.line }
   }
   return undefined
 }
@@ -147,9 +148,8 @@ export function planPosting(run: RunState, drafts: Draft[], hunksByPath: HunksBy
       const url = `https://github.com/${run.pr.owner}/${run.pr.repo}/pull/${run.pr.number}#discussion_r${d.commentId}`
       const text = `Following up on [a resolved thread](${url}):\n\n${d.body.trim()}`
       const at = headAnchor(run, covers)
-      const path = at?.path ?? thread.threadPath
-      if (at?.line) anchor(d.id, covers, at.path, at.line, text)
-      else if (path && hunksOf(path)?.length) plan.lineComments.push({ id: d.id, covers, path, body: text, subject: 'file' })
+      if (at) anchor(d.id, covers, at.path, at.line, text)
+      else if (thread.threadPath && hunksOf(thread.threadPath)?.length) plan.lineComments.push({ id: d.id, covers, path: thread.threadPath, body: text, subject: 'file' })
       else { body.push(text); plan.bodyCovers.push(...covers) }
       continue
     }

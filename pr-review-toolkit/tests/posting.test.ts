@@ -149,9 +149,14 @@ test('a reply on a resolved thread posts as a new comment linking it, on the fin
   expect(onLine.replies).toEqual([])
   expect(onLine.lineComments).toEqual([{ id: 'F3', covers: ['F3'], path: 'b.go', line: 8, body: text }])
   expect(onLine.newThreads).toEqual([{ id: 'F3', commentId: 7 }])
-  // With no location of its own: a file comment on the thread's file, or the review body.
+  // With no line of its own (none, or a PR-wide finding's 'PR'): a file comment on the
+  // thread's file, or the review body.
   const run = { ...baseRun, selected: ['F3'] }
-  expect(planPosting(run, [reply], { 'b.go': [[1, 10]] }).lineComments).toEqual([{ id: 'F3', covers: ['F3'], path: 'b.go', body: text, subject: 'file' }])
+  const fileComment = [{ id: 'F3', covers: ['F3'], path: 'b.go', body: text, subject: 'file' }]
+  expect(planPosting(run, [reply], { 'b.go': [[1, 10]] }).lineComments).toEqual(fileComment)
+  const prWide = structuredClone(board)
+  prWide.recommendedToPost[2].location = { path: 'PR' }
+  expect(planPosting({ ...run, board: prWide }, [reply], { 'b.go': [[1, 10]] }).lineComments).toEqual(fileComment)
   const untouched = planPosting(run, [reply], { 'b.go': [] })
   expect(untouched.lineComments).toEqual([])
   expect(untouched.moved).toEqual([])
