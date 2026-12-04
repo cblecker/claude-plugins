@@ -40,7 +40,7 @@ function reviewOverlap(group: Group, threads: Thread[]): (ReviewOverlap & { thre
   const thread = o ? threads.find((t) => t.id === o.threadId) : undefined
   if (!o || !thread) return undefined
   return {
-    status: o.status, threadId: thread.id, commentId: thread.commentId || undefined, isResolved: knownResolved(thread.isResolved), isOutdated: knownResolved(thread.isOutdated),
+    status: o.status, threadId: thread.id, commentId: thread.commentId || undefined, isResolved: knownResolved(thread.isResolved),
     threadAuthor: thread.author || undefined, threadPath: thread.path || undefined,
     threadLine: thread.line != null ? thread.line : thread.originalLine,
     ...(o.rationale ? { rationale: o.rationale } : {}),

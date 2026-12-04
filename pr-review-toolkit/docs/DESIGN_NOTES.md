@@ -209,14 +209,17 @@ draft outside the diff posts as a file comment (GitHub takes a line comment only
 on a diff line, and a file comment keeps it threaded on the file), or in the
 review body when the file is unchanged or its diff unreadable, and the pane
 renders exactly that plan. A reply to a thread known to be resolved is planned
-as a new comment on the thread's line, linking the thread, because GitHub keeps
-a resolved thread collapsed and its author rarely sees the reply. Doing this in
-the plan rather than the drafting rules keeps the default deterministic and lets
-the preview's toggle switch it back without a redraft. Post sends the plan and
-nothing else, and refuses when the run's plan or event differs from what the
-pane drew. Post is the sole approval and has no single-key shortcut: a pane that
-holds the keyboard presses buttons by hotkey, and the pane takes the keyboard
-only from the person's own `/review-board`.
+as a new comment linking the thread, because GitHub keeps a resolved thread
+collapsed and its author rarely sees the reply. It anchors on the covered
+finding's own line, never the thread's: the read tool does not return a thread's
+diff side, so its line may be one of the base. With no finding line it posts on
+the thread's file, or in the review body. Doing this in the plan rather than the
+drafting rules keeps the default deterministic and lets the preview's toggle
+switch it back without a redraft. Post sends the plan and nothing else, and
+refuses when the run's plan or event differs from what the pane drew. Post is
+the sole approval and has no single-key shortcut: a pane that holds the keyboard
+presses buttons by hotkey, and the pane takes the keyboard only from the
+person's own `/review-board`.
 
 Posting is cautious about what it cannot confirm. GitHub's MCP server reports
 transport failures and some 5xx answers given after GitHub acted as errors like

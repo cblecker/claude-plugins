@@ -139,22 +139,24 @@ test('a reply carries its target, the ids it covers, and the thread it lands on'
   expect(plan.mergeBase).toBe(MB)
 })
 
-test('a reply on a resolved thread posts as a new comment linking it, placed as a line draft is', () => {
-  const run = { ...baseRun, selected: ['F3'] }
+test('a reply on a resolved thread posts as a new comment linking it, on the finding\'s own line', () => {
   const reply: Draft = { id: 'F3', kind: 'reply', commentId: 7, body: 'r3' }
-  const lead = 'Following up on [a resolved thread](https://github.com/o/r/pull/1#discussion_r7):\n\nr3'
-  const inDiffPlan = planPosting(run, [reply], { 'b.go': [[1, 10]] })
-  expect(inDiffPlan.replies).toEqual([])
-  expect(inDiffPlan.lineComments).toEqual([{ id: 'F3', covers: ['F3'], path: 'b.go', line: 5, body: lead }])
-  expect(inDiffPlan.newThreads).toEqual([{ id: 'F3', commentId: 7 }])
-  expect(planPosting(run, [reply], { 'b.go': [[20, 30]] }).lineComments[0]).toMatchObject({ path: 'b.go', line: 5, subject: 'file' })
+  const text = 'Following up on [a resolved thread](https://github.com/o/r/pull/1#discussion_r7):\n\nr3'
+  // F3 has a location of the reviewed head: the new comment goes there, never on the thread's line 5.
+  const located = structuredClone(board)
+  located.recommendedToPost[2].location = { path: 'b.go', line: 8 }
+  const onLine = planPosting({ ...baseRun, board: located, selected: ['F3'] }, [reply], { 'b.go': [[1, 10]] })
+  expect(onLine.replies).toEqual([])
+  expect(onLine.lineComments).toEqual([{ id: 'F3', covers: ['F3'], path: 'b.go', line: 8, body: text }])
+  expect(onLine.newThreads).toEqual([{ id: 'F3', commentId: 7 }])
+  // With no location of its own: a file comment on the thread's file, or the review body.
+  const run = { ...baseRun, selected: ['F3'] }
+  expect(planPosting(run, [reply], { 'b.go': [[1, 10]] }).lineComments).toEqual([{ id: 'F3', covers: ['F3'], path: 'b.go', body: text, subject: 'file' }])
   const untouched = planPosting(run, [reply], { 'b.go': [] })
-  expect(untouched.body).toBe('`b.go:5`: ' + lead)
+  expect(untouched.lineComments).toEqual([])
+  expect(untouched.moved).toEqual([])
+  expect(untouched.body).toBe(text)
   expect(untouched.bodyCovers).toEqual(['F3'])
-  // An outdated thread's line is not one of the head: it never anchors there.
-  const outdated = structuredClone(board)
-  outdated.recommendedToPost[2].existingReviewOverlap.isOutdated = true
-  expect(planPosting({ ...run, board: outdated }, [reply], { 'b.go': [[1, 10]] }).lineComments[0]).toMatchObject({ path: 'b.go', line: 5, subject: 'file' })
 })
 
 test('a body draft that merges a finding and its follow-up item covers both', () => {

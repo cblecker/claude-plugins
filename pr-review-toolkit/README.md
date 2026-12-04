@@ -203,9 +203,10 @@ Request changes is suggested when a selected item is critical), and a tally. A
 line comment whose line is not in the PR diff posts as a comment on its file,
 naming the line, or in the review body when the PR does not change that file or
 its diff cannot be read; the preview says which. A reply to a resolved thread
-would stay collapsed, so by default it posts as a new comment on the thread's
-line that links the thread; its **reply on the thread instead** button switches
-it back. Reword sends your instruction to Claude; Edit returns to the board.
+would stay collapsed, so by default it posts as a new comment that links the
+thread: on the finding's own line, or else as a comment on the thread's file or
+in the review body. Its **reply on the thread instead** button switches it back.
+Reword sends your instruction to Claude; Edit returns to the board.
 
 **Post.** **Post this review** is the sole approval and has no single-key
 shortcut. It posts the preview you were looking at, and refuses if it changed

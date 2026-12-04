@@ -642,7 +642,7 @@ function draftingView(run: RunState): ViewNode {
 }
 
 const lineHeader = (c: PlannedLineComment, posted: boolean): string =>
-  `${c.covers.join(', ')} · ${c.subject === 'file' ? `file comment on ${c.path} (line ${c.line})` : `line comment on ${c.path}:${c.line}`}${posted ? ' — already posted' : ''}`
+  `${c.covers.join(', ')} · ${c.subject === 'file' ? `file comment on ${c.path}${c.line ? ` (line ${c.line})` : ''}` : `line comment on ${c.path}:${c.line}`}${posted ? ' — already posted' : ''}`
 const replyThread = (r: PlannedReply): string =>
   r.threadPath ? `the thread on ${where(r.threadPath, r.threadLine)}` : `comment ${r.commentId}`
 

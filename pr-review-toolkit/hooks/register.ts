@@ -526,6 +526,9 @@ async function cancel($: EngineInterface) {
 
 // The reply-on-thread toggle: the plan is rebuilt from the same drafts (its anchors need
 // git), and stored only while the run still previews those drafts on the same range.
+// Toggles run one at a time, each reading the run the previous one wrote, so presses in
+// quick succession all stick.
+let toggles: Promise<void> = Promise.resolve()
 async function onThread($: EngineInterface, id: string) {
   const run = await getRun($)
   const toggled = toggleReplyOnThread(run, id)
@@ -540,7 +543,7 @@ async function onThread($: EngineInterface, id: string) {
 async function press($: EngineInterface, key: string, shown: ShownPreview | null) {
   try {
     if (key === 'draft') await draft($)
-    else if (key.startsWith('onthread-')) await onThread($, key.slice('onthread-'.length))
+    else if (key.startsWith('onthread-')) await (toggles = toggles.then(() => onThread($, key.slice('onthread-'.length))).catch((err) => debug($, `review pane: ${key} failed: ${message(err)}`)))
     else if (key === 'post') await post($, shown)
     else if (key === 'cancel') await cancel($)
     else if (key === 'skip-challenges') await dispatch($, (r, l) => skipChallenges(r, l))

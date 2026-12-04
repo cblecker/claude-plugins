@@ -65,8 +65,9 @@ export type ReviewEvent = 'COMMENT' | 'REQUEST_CHANGES' | 'APPROVE'
 // A reply's thread fields come from the board item it targets; isResolved absent = unknown.
 export type PlannedReply = { id: string; covers: string[]; commentId: number; body: string; threadPath?: string; threadLine?: number; isResolved?: boolean }
 // subject 'file': posted on the file, not the line (its line is outside the PR diff of a
-// file the PR changes); the body names the line.
-export type PlannedLineComment = { id: string; covers: string[]; path: string; line: number; body: string; subject?: 'file' }
+// file the PR changes); the body names the line. A file comment with no line is a resolved
+// thread's reply posted as a new comment, its body linking the thread.
+export type PlannedLineComment = { id: string; covers: string[]; path: string; line?: number; body: string; subject?: 'file' }
 // A line draft not posted on its line: its line is outside the PR diff, or the diff could
 // not be read, so the anchor is unknown. to 'file': it posts as a file comment; otherwise
 // in the review body.
@@ -87,7 +88,7 @@ export type Stage = 'preparing' | 'selecting' | 'finding' | 'grouping' | 'challe
 export type ChangeSummary = { scale: string; changedFileCount?: number; additions?: number; deletions?: number; notableAreas: string[]; shapeUnavailable: boolean }
 // An existing review thread a board item matches. The thread's identity comes from the
 // collected thread record, never from the model: commentId is the reply target.
-export type ReviewOverlap = { status: 'overlaps' | 'already_covered'; commentId?: number; isResolved?: boolean; isOutdated?: boolean; threadAuthor?: string; threadPath?: string; threadLine?: number; rationale?: string }
+export type ReviewOverlap = { status: 'overlaps' | 'already_covered'; commentId?: number; isResolved?: boolean; threadAuthor?: string; threadPath?: string; threadLine?: number; rationale?: string }
 // What the rubric made of a board item's challenge.
 export type ItemVerdict = RefuteVerdict | 'contested' | 'failed' | 'not-challenged' | 'unanchored'
 // A board item: one group, built from its members and its refutation. `flags` are the
