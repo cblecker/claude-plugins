@@ -179,7 +179,7 @@ Flag false positives:
 - Conflicts with other feedback items
 - Based on outdated PR state
 - Claim not supported by the code
-- Nitpick with no practical impact
+- Nitpick with no practical impact or standards backing
 ```
 
 **Launch parallel Haiku agents** for scoring (one per item):
