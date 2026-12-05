@@ -819,7 +819,8 @@ export function toggleSelect(run: RunState | null, id: string): RunState | null 
   return { ...run, selected: run.selected.includes(id) ? run.selected.filter((x) => x !== id) : [...run.selected, id] }
 }
 
-// A promoted finding joins Recommended selected; a demoted one leaves the selection.
+// A promoted finding joins Recommended selected; a demoted one leaves the selection and
+// collapses.
 export function promoteItem(run: RunState | null, id: string): RunState | null {
   if (!onBoard(run)) return run
   const board = promote(run.board, id)
@@ -831,16 +832,16 @@ export function demoteItem(run: RunState | null, id: string): RunState | null {
   if (!onBoard(run)) return run
   const board = demote(run.board, id)
   if (board === run.board) return run
-  return { ...run, board, placed: { ...run.placed, [id]: 'discussionOnly' }, selected: run.selected.filter((x) => x !== id) }
+  return { ...run, board, placed: { ...run.placed, [id]: 'discussionOnly' }, selected: run.selected.filter((x) => x !== id), toggled: (run.toggled ?? []).filter((x) => x !== id) }
 }
 
-// Dismiss: the finding goes to Not posting, out of the selection, and is remembered as
-// dismissed. Restore brings any Not posting item back to Other findings.
+// Dismiss: the finding goes to Not posting, out of the selection, collapsed, and is
+// remembered as dismissed. Restore brings any Not posting item back to Other findings.
 export function dismissItem(run: RunState | null, id: string): RunState | null {
   if (!onBoard(run) || isPosted(run, id)) return run
   const board = dismiss(run.board, id)
   if (board === run.board) return run
-  return { ...run, board, selected: run.selected.filter((x) => x !== id), dismissed: [...new Set([...run.dismissed, id])] }
+  return { ...run, board, selected: run.selected.filter((x) => x !== id), dismissed: [...new Set([...run.dismissed, id])], toggled: (run.toggled ?? []).filter((x) => x !== id) }
 }
 
 export function restoreItem(run: RunState | null, id: string): RunState | null {

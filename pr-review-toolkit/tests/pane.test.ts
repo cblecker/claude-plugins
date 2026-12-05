@@ -223,9 +223,10 @@ test('board view: other findings and not posting say what they are and why they 
   expect(applyKey(run, 'more-F9')).toBe(run)
 })
 
-test('dismiss moves a finding to Not posting and out of the selection; restore brings it to Other findings', () => {
-  const dismissed = applyKey(onBoard(), 'dismiss-F2')!
+test('dismiss moves a finding to Not posting, out of the selection and collapsed; restore brings it to Other findings', () => {
+  const dismissed = applyKey(onBoard({ toggled: ['F1', 'F2'] }), 'dismiss-F2')!
   expect(dismissed.selected).toEqual(['F1'])
+  expect(dismissed.toggled).toEqual(['F1'])
   expect(dismissed.dismissed).toEqual(['F2'])
   expect(textOf(dismissed)).toContain('Error is swallowed\nclaim Error is swallowed\n✓ survived a challenge · code-reviewer\nDismissed by you.')
   const restored = applyKey(dismissed, 'restore-F2')!
@@ -587,15 +588,16 @@ test('select toggles recommended findings and follow-up items, on the board only
   expect(toggleSelect(null, 'F1')).toBe(null)
 })
 
-test('promote selects the finding, demote and too picky deselect what they move', () => {
+test('promote selects the finding, demote and too picky deselect what they move, demote collapses it', () => {
   const run = onBoard()
   const promoted = promoteItem(run, 'F3')!
   expect(promoted.board!.recommendedToPost.map((i) => i.id)).toEqual(['F1', 'F2', 'F3'])
   expect(promoted.selected).toEqual(['F1', 'F2', 'F3'])
   expect(promoteItem(run, 'F1')).toBe(run)
-  const demoted = demoteItem(run, 'F2')!
+  const demoted = demoteItem({ ...run, toggled: ['F1', 'F2'] }, 'F2')!
   expect(demoted.board!.discussionOnly.map((i) => i.id)).toContain('F2')
   expect(demoted.selected).toEqual(['F1'])
+  expect(demoted.toggled).toEqual(['F1'])
   const picky = tooPickyRun({ ...run, selected: ['F1', 'F2', 'P1'] })!
   // F1 is critical and stays; F2 moves with the note.
   expect(picky.board!.recommendedToPost.map((i) => i.id)).toEqual(['F1'])
