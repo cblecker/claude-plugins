@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import {
   applyKey, approvalCaveat, approveWithoutComments, askPrompt, backToBoard, backToPreview, clean, demoteItem, drawView, findNode, promoteItem,
-  rewordPrompt, setEvent, startDrafting, startReword, suggestedEvent, tally, textChunks, toggleReplyOnThread, toggleSelect, tooPickyRun, view, viewKeys, viewText,
+  rewordPrompt, setEvent, startDrafting, startReword, storeToggledPlan, suggestedEvent, tally, textChunks, toggleReplyOnThread, toggleSelect, tooPickyRun, view, viewKeys, viewText,
 } from '../hooks/lib/pane'
 import type { Span, ViewNode } from '../hooks/lib/pane'
 import { buildBoard } from '../hooks/lib/board'
@@ -377,6 +377,17 @@ test('toggleReplyOnThread flips a resolved thread\'s reply between a new comment
   expect(toggleReplyOnThread(posted, 'F2')).toBe(posted)
   const drafting = { ...converted, stage: 'drafting' as const }
   expect(toggleReplyOnThread(drafting, 'F2')).toBe(drafting)
+})
+
+test('storeToggledPlan keeps a rebuilt plan only while the preview it was built for stands', () => {
+  const before = onPreview({ plan: plan({ newThreads: [{ id: 'F2', commentId: 9 }] }) })
+  const toggled = toggleReplyOnThread(before, 'F2')!
+  const rebuilt = plan({ replies: [] })
+  expect(storeToggledPlan(before, toggled, rebuilt)).toMatchObject({ replyOnThread: ['F2'], plan: rebuilt })
+  // A partial post, new drafts, or a stage change since the toggle read the run: unchanged.
+  for (const current of [{ ...before, posted: ['P1', 'F1'] }, { ...before, drafts: [] }, { ...before, stage: 'posting' as const }]) {
+    expect(storeToggledPlan(current, toggled, rebuilt)).toBe(current)
+  }
 })
 
 test('preview view: an item on a thread with no reply target is tagged (R29)', () => {

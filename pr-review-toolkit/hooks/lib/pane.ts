@@ -1,5 +1,5 @@
 import type { Elements, RenderElement, RenderNode, RenderSurface } from 'claude-code'
-import type { Board, BoardItem, Draft, FollowUpItem, PlannedLineComment, PlannedReply, ReviewEvent, RunState, Severity, Slot, VerdictStatus } from './types'
+import type { Board, BoardItem, Draft, FollowUpItem, PlannedLineComment, PlannedReply, PostingPlan, ReviewEvent, RunState, Severity, Slot, VerdictStatus } from './types'
 import { demote, dismiss, findItem, promote, restore, tooPicky } from './board'
 import { CANCELLED } from './cleanup'
 import { replyTarget, rulesBlock, selectedItem } from './drafting'
@@ -903,6 +903,17 @@ export function toggleReplyOnThread(run: RunState | null, id: string): RunState 
   if (!known) return run
   const on = run.replyOnThread ?? []
   return { ...run, replyOnThread: on.includes(id) ? on.filter((x) => x !== id) : [...on, id] }
+}
+
+// The run once a toggle's rebuilt plan lands: stored only while the run still previews the
+// same drafts on the same range, with nothing posted since the toggle read it (a partial
+// post in between would leave the plan treating posted items as unposted). Otherwise the
+// run is unchanged, and the toggle can be pressed again.
+export function storeToggledPlan(current: RunState | null, toggled: RunState, plan: PostingPlan): RunState | null {
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+  if (current?.stage !== 'preview' || current.pr.headSha !== plan.headSha || current.mergeBase !== plan.mergeBase
+    || !same(current.drafts, toggled.drafts) || !same(current.posted, toggled.posted)) return current
+  return { ...current, replyOnThread: toggled.replyOnThread, plan }
 }
 
 // Back to a preview whose reword is still out (its plan is kept while Claude redrafts).
