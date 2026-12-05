@@ -43,9 +43,18 @@ export async function pathHunks(io: Io, run: Pick<RunState, 'mergeBase' | 'pr' |
   }
 }
 
-// The hunks of every path a line draft names, one diff per path, run together.
+// The hunks of every path a line draft names, and of the path a reply on a resolved
+// thread would post a new comment on, one diff per path, run together.
 async function draftHunks(io: Io, run: RunState, drafts: Draft[]): Promise<HunksByPath> {
-  const paths = [...new Set(drafts.filter((d) => d.kind === 'line' && d.path).map((d) => d.path!))]
+  const linePaths = drafts.filter((d) => d.kind === 'line' && d.path).map((d) => d.path!)
+  const threadPaths = drafts.flatMap((d) => {
+    if (d.kind !== 'reply' || d.commentId === undefined) return []
+    const covers = [d.id, ...(d.alsoCovers ?? [])]
+    const t = replyThread(run, covers, d.commentId)
+    const path = headAnchor(run, covers)?.path ?? t.threadPath
+    return t.isResolved === true && path ? [path] : []
+  })
+  const paths = [...new Set([...linePaths, ...threadPaths])]
   // Paths are model text: a null-prototype map cannot be confused by `__proto__`.
   const out: HunksByPath = Object.create(null)
   await Promise.all(paths.map(async (path) => { out[path] = await pathHunks(io, run, path) }))
@@ -77,43 +86,75 @@ function replyThread(run: RunState, covers: string[], commentId: number): Pick<P
   return out
 }
 
+// The line of the reviewed head that the first covered finding with one names. A
+// thread's own line is never used as an anchor: the read tool does not say which side
+// of the diff it is on, so it may be a line of the base.
+function headAnchor(run: RunState, covers: string[]): { path: string; line: number } | undefined {
+  for (const id of covers) {
+    const item = selectedItem(run, id)
+    const at = item && !('ask' in item) ? item.location : undefined
+    if (at?.path && at.line) return { path: at.path, line: at.line }
+  }
+  return undefined
+}
+
 // The posting plan for validated drafts: replies; line comments whose line is in the PR
 // diff; file comments for line drafts outside the diff of a file the PR changes (GitHub
 // takes a line comment only on a diff line); and the review body, holding body drafts and
 // every line draft on a file the diff does not touch or whose diff could not be read (a
 // path missing from hunksByPath counts as unread), in draft order. Drafts for items
 // already posted are left out, so a reword after a partial post never sends them again.
+// A reply whose thread is resolved posts as a new comment linking the thread, unless its
+// id is in run.replyOnThread: on the covered finding's line, placed as a line draft is;
+// with no such line, as a file comment on the file, or in the review body.
 export function planPosting(run: RunState, drafts: Draft[], hunksByPath: HunksByPath): PostingPlan {
   const posted = new Set(run.posted)
   const plan: PostingPlan = {
     headSha: run.pr.headSha, mergeBase: run.mergeBase,
-    replies: [], lineComments: [], body: '', bodyCovers: [], moved: [], alreadyPosted: [],
+    replies: [], lineComments: [], body: '', bodyCovers: [], moved: [], alreadyPosted: [], newThreads: [],
   }
   const body: string[] = []
+  const onThread = new Set(run.replyOnThread)
+  const hunksOf = (path: string) => (Object.hasOwn(hunksByPath, path) ? hunksByPath[path] : null)
+  // A line comment on its line when the line is in the diff; else a file comment, or in
+  // the review body when the PR does not change the file or its diff could not be read.
+  const anchor = (id: string, covers: string[], path: string, line: number, text: string) => {
+    const hunks = hunksOf(path)
+    if (Array.isArray(hunks) && inDiff(hunks, line)) {
+      plan.lineComments.push({ id, covers, path, line, body: text })
+      return
+    }
+    const located = `${codeSpan(`${path}:${line}`)}: ${text.trim()}`
+    if (hunks?.length) {
+      plan.lineComments.push({ id, covers, path, line, body: located, subject: 'file' })
+      plan.moved.push({ id, path, line, reason: 'outside-diff', to: 'file' })
+      return
+    }
+    plan.moved.push({ id, path, line, reason: Array.isArray(hunks) ? 'outside-diff' : 'diff-unavailable' })
+    body.push(located)
+    plan.bodyCovers.push(...covers)
+  }
   for (const d of drafts) {
     const covers = [d.id, ...(d.alsoCovers ?? [])]
     if (covers.some((id) => posted.has(id))) { plan.alreadyPosted.push(...covers); continue }
     if (d.kind === 'reply' && d.commentId !== undefined) {
-      plan.replies.push({ id: d.id, covers, commentId: d.commentId, body: d.body, ...replyThread(run, covers, d.commentId) })
+      const thread = replyThread(run, covers, d.commentId)
+      if (thread.isResolved !== true || onThread.has(d.id)) {
+        plan.replies.push({ id: d.id, covers, commentId: d.commentId, body: d.body, ...thread })
+        continue
+      }
+      // A reply in a resolved thread stays collapsed, so it posts as a new comment linking it.
+      plan.newThreads!.push({ id: d.id, commentId: d.commentId })
+      const url = `https://github.com/${run.pr.owner}/${run.pr.repo}/pull/${run.pr.number}#discussion_r${d.commentId}`
+      const text = `Following up on [a resolved thread](${url}):\n\n${d.body.trim()}`
+      const at = headAnchor(run, covers)
+      if (at) anchor(d.id, covers, at.path, at.line, text)
+      else if (thread.threadPath && hunksOf(thread.threadPath)?.length) plan.lineComments.push({ id: d.id, covers, path: thread.threadPath, body: text, subject: 'file' })
+      else { body.push(text); plan.bodyCovers.push(...covers) }
       continue
     }
-    if (d.kind === 'line' && d.path && d.line) {
-      const hunks = Object.hasOwn(hunksByPath, d.path) ? hunksByPath[d.path] : null
-      if (Array.isArray(hunks) && inDiff(hunks, d.line)) {
-        plan.lineComments.push({ id: d.id, covers, path: d.path, line: d.line, body: d.body })
-        continue
-      }
-      const located = `${codeSpan(`${d.path}:${d.line}`)}: ${d.body.trim()}`
-      if (hunks?.length) {
-        plan.lineComments.push({ id: d.id, covers, path: d.path, line: d.line, body: located, subject: 'file' })
-        plan.moved.push({ id: d.id, path: d.path, line: d.line, reason: 'outside-diff', to: 'file' })
-        continue
-      }
-      plan.moved.push({ id: d.id, path: d.path, line: d.line, reason: Array.isArray(hunks) ? 'outside-diff' : 'diff-unavailable' })
-      body.push(located)
-    } else {
-      body.push(d.body.trim())
-    }
+    if (d.kind === 'line' && d.path && d.line) { anchor(d.id, covers, d.path, d.line, d.body); continue }
+    body.push(d.body.trim())
     plan.bodyCovers.push(...covers)
   }
   plan.body = body.join('\n\n')
@@ -309,6 +350,7 @@ export async function postReview(io: Io, run: RunState): Promise<PostResult> {
     for (const c of plan.lineComments) {
       const onFile = c.subject === 'file'
       const kind = onFile ? 'file comment' : 'line comment'
+      const at = c.line ? `${c.path}:${c.line}` : c.path
       const anchor = onFile ? { subjectType: 'FILE' } : { line: c.line, side: 'RIGHT', subjectType: 'LINE' }
       const added = await write(io, 'add_comment_to_pending_review', { ...where, path: c.path, ...anchor, body: c.body })
       if (!added.ok) {
@@ -316,14 +358,14 @@ export async function postReview(io: Io, run: RunState): Promise<PostResult> {
         const { note } = await abandon()
         // A GraphQL out-of-diff error names no status code, so the hint goes with either.
         const what = added.refused
-          ? `GitHub refused the ${kind} for ${c.id} on ${c.path}:${c.line}: ${added.why}.`
-          : `GitHub did not confirm the ${kind} for ${c.id} on ${c.path}:${c.line} (${added.why}).`
+          ? `GitHub refused the ${kind} for ${c.id} on ${at}: ${added.why}.`
+          : `GitHub did not confirm the ${kind} for ${c.id} on ${at} (${added.why}).`
         const hint = onFile
           ? `If that file is not part of the PR on GitHub (a renamed file can make it look like it is here), ask Claude to draft ${c.id} as a review-body comment.`
           : `If that line is not part of the PR diff on GitHub (a renamed file can make it look like it is here), ask Claude to draft ${c.id} as a review-body comment.`
         return stop(`Posting stopped: ${what} ${hint} ${note} ${sofar()} No review was submitted.`)
       }
-      log.push(`Added the ${kind} for ${ids(c.covers)} on ${c.path}:${c.line}.`)
+      log.push(`Added the ${kind} for ${ids(c.covers)} on ${at}.`)
     }
     const submitted = await write(io, 'pull_request_review_write', { method: 'submit_pending', ...where, event, ...(body ? { body } : {}) })
     if (!submitted.ok) {

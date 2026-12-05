@@ -318,6 +318,47 @@ test('the board survives the session ending and coming back (--resume), and a mo
   await ui.unmount()
 })
 
+test('reply-on-thread toggles pressed back to back both stick', async ($, on) => {
+  const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
+  const w = world(on, { model: oneLens })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await $.command.run(REVIEW)
+  await clock.settle()
+  const lens = w.agent('lens-code-reviewer')
+  await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_findings', agentId: lens, findings: [] } as Parameters<typeof $.tool.call>[0])
+  w.ended[lens] = 'completed'
+  await $.turn.complete(turnEnd(lens))
+  await clock.settle()
+  // The saved run, turned into a preview of two replies on resolved threads, each posting
+  // as a new comment; then resumed.
+  const pointer = JSON.parse(w.files['/data/resume-s1.json']!)
+  const file = `/data/review-${pointer.runId}-run.json`
+  const saved = JSON.parse(w.files[file]!)
+  const overlap = (commentId: number) => ({ status: 'overlaps', commentId, isResolved: true, threadPath: 'a.go', threadLine: 2 })
+  const finding = (id: string, commentId: number) => ({ id, title: id, severity: 'suggestion', claim: id, existingReviewOverlap: overlap(commentId) })
+  const drafts = [{ id: 'F1', kind: 'reply', commentId: 7, body: 'one' }, { id: 'F2', kind: 'reply', commentId: 9, body: 'two' }]
+  w.files[file] = JSON.stringify({
+    ...saved, stage: 'preview', event: 'COMMENT', selected: ['F1', 'F2'], drafts,
+    board: { ...saved.board, recommendedToPost: [finding('F1', 7), finding('F2', 9)] },
+    plan: {
+      headSha: saved.pr.headSha, mergeBase: saved.mergeBase, replies: [], body: '', bodyCovers: [], moved: [], alreadyPosted: [],
+      lineComments: drafts.map((d) => ({ id: d.id, covers: [d.id], path: 'a.go', body: d.body, subject: 'file' })),
+      newThreads: [{ id: 'F1', commentId: 7 }, { id: 'F2', commentId: 9 }],
+    },
+  })
+  await $.session.end({ reason: 'resume', sessionId: 's1', resume: { id: 's1' } })
+  await $.session.start(START)
+  await clock.settle()
+  expect(await ui.find({ key: 'onthread-F1' })).toBeDefined()
+  await Promise.all([ui.press({ key: 'onthread-F1' }), ui.press({ key: 'onthread-F2' })])
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /^Thread replies \(2\)/ })).toBeDefined()
+  expect((await ui.find({ key: 'onthread-F1' }))?.props.label).toBe('post as a new comment instead')
+  expect((await ui.find({ key: 'onthread-F2' }))?.props.label).toBe('post as a new comment instead')
+  await ui.unmount()
+})
+
 // A run on the board, its pointers written; the session then ends as a resume does.
 async function toBoardAndEnd($: Engine, on: On, hold: (w: ReturnType<typeof world>) => void = () => {}) {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })

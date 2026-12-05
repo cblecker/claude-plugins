@@ -65,8 +65,9 @@ export type ReviewEvent = 'COMMENT' | 'REQUEST_CHANGES' | 'APPROVE'
 // A reply's thread fields come from the board item it targets; isResolved absent = unknown.
 export type PlannedReply = { id: string; covers: string[]; commentId: number; body: string; threadPath?: string; threadLine?: number; isResolved?: boolean }
 // subject 'file': posted on the file, not the line (its line is outside the PR diff of a
-// file the PR changes); the body names the line.
-export type PlannedLineComment = { id: string; covers: string[]; path: string; line: number; body: string; subject?: 'file' }
+// file the PR changes); the body names the line. A file comment with no line is a resolved
+// thread's reply posted as a new comment, its body linking the thread.
+export type PlannedLineComment = { id: string; covers: string[]; path: string; line?: number; body: string; subject?: 'file' }
 // A line draft not posted on its line: its line is outside the PR diff, or the diff could
 // not be read, so the anchor is unknown. to 'file': it posts as a file comment; otherwise
 // in the review body.
@@ -74,10 +75,12 @@ export type MovedDraft = { id: string; path: string; line: number; reason: 'outs
 // headSha/mergeBase: the range the anchors were checked against. body: the review body as it
 // posts (body drafts and line drafts moved to it, in draft order); bodyCovers: the ids it posts for.
 // alreadyPosted: ids whose drafts were left out because they had posted already.
+// newThreads: reply drafts whose thread is resolved, posted as a new comment linking it.
 export type PostingPlan = {
   headSha: string; mergeBase: string
   replies: PlannedReply[]; lineComments: PlannedLineComment[]
   body: string; bodyCovers: string[]; moved: MovedDraft[]; alreadyPosted: string[]
+  newThreads?: { id: string; commentId: number }[]
 }
 // Where a run stands. The first five are the working stages: the review is still being made.
 export type Stage = 'preparing' | 'selecting' | 'finding' | 'grouping' | 'challenging' | 'board' | 'drafting' | 'preview' | 'posting' | 'done' | 'failed'
@@ -158,6 +161,8 @@ export type RunState = {
   rewords?: string[]
   // plan: what posts, fixed with the drafts. error in 'preview' or 'done': the last post's failure.
   plan?: PostingPlan
+  // Reply drafts on a resolved thread the person chose to post on that thread, not as a new comment.
+  replyOnThread?: string[]
   // Where this run's record is written (the plugin data folder); absent when it is not.
   recordDir?: string
   // Set on a run restored by --resume whose checkout is gone or has moved: the board is

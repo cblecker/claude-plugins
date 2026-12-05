@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import {
   applyKey, approvalCaveat, approveWithoutComments, askPrompt, backToBoard, backToPreview, clean, demoteItem, drawView, findNode, promoteItem,
-  rewordPrompt, setEvent, startDrafting, startReword, suggestedEvent, tally, textChunks, toggleSelect, tooPickyRun, view, viewKeys, viewText,
+  rewordPrompt, setEvent, startDrafting, startReword, storeToggledPlan, suggestedEvent, tally, textChunks, toggleReplyOnThread, toggleSelect, tooPickyRun, view, viewKeys, viewText,
 } from '../hooks/lib/pane'
 import type { Span, ViewNode } from '../hooks/lib/pane'
 import { buildBoard } from '../hooks/lib/board'
@@ -345,11 +345,49 @@ test('preview view: replies alone submit no review event', () => {
 })
 
 test('preview view: resolved and unknown thread state on replies (R28)', () => {
+  // A reply kept on its resolved thread: the warning, and the way back to a new comment.
   const resolved = onPreview({ plan: plan({ replies: [{ ...plan().replies[0]!, isResolved: true }] }) })
   expect(textOf(resolved)).toContain('⚠ Target thread is resolved — the reply stays collapsed and the PR author may not see it.')
+  expect(textOf(resolved)).toContain('post as a new comment instead')
+  expect(keysOf(resolved)).toContain('onthread-P1')
+  expect(keysOf(onPreview({ ...resolved, posted: ['P1', 'F1'] }))).not.toContain('onthread-P1')
   const { isResolved: _r, ...unknown } = plan().replies[0]!
   expect(textOf(onPreview({ plan: plan({ replies: [unknown] }) }))).toContain('(thread resolution state unknown — a resolved thread keeps this reply collapsed)')
   expect(textOf(onPreview())).not.toMatch(/resolution state unknown|Target thread is resolved/)
+})
+
+test('preview view: a resolved thread\'s reply posted as a new comment says so and can go back on the thread', () => {
+  const run = onPreview({ plan: plan({ replies: [], newThreads: [{ id: 'F2', commentId: 9 }, { id: 'P2', commentId: 11 }] }) })
+  expect(textOf(run)).toContain('F2: Its thread is resolved, so this posts as a new comment linking it.')
+  expect(textOf(run)).toContain('P2: Its thread is resolved, so this posts as a new comment linking it.')
+  expect(keysOf(run)).toEqual(expect.arrayContaining(['onthread-F2', 'onthread-P2']))
+})
+
+test('toggleReplyOnThread flips a resolved thread\'s reply between a new comment and a thread reply', () => {
+  const converted = onPreview({ plan: plan({ newThreads: [{ id: 'F2', commentId: 9 }] }) })
+  const on = toggleReplyOnThread(converted, 'F2')
+  expect(on?.replyOnThread).toEqual(['F2'])
+  expect(toggleReplyOnThread(on, 'F2')?.replyOnThread).toEqual([])
+  const kept = onPreview({ plan: plan({ replies: [{ ...plan().replies[0]!, isResolved: true }] }), replyOnThread: ['P1'] })
+  expect(toggleReplyOnThread(kept, 'P1')?.replyOnThread).toEqual([])
+  // Unchanged: a reply on an unresolved thread, an item already posted, or outside the preview.
+  const unresolved = onPreview()
+  expect(toggleReplyOnThread(unresolved, 'P1')).toBe(unresolved)
+  const posted = { ...converted, posted: ['F2'] }
+  expect(toggleReplyOnThread(posted, 'F2')).toBe(posted)
+  const drafting = { ...converted, stage: 'drafting' as const }
+  expect(toggleReplyOnThread(drafting, 'F2')).toBe(drafting)
+})
+
+test('storeToggledPlan keeps a rebuilt plan only while the preview it was built for stands', () => {
+  const before = onPreview({ plan: plan({ newThreads: [{ id: 'F2', commentId: 9 }] }) })
+  const toggled = toggleReplyOnThread(before, 'F2')!
+  const rebuilt = plan({ replies: [] })
+  expect(storeToggledPlan(before, toggled, rebuilt)).toMatchObject({ replyOnThread: ['F2'], plan: rebuilt })
+  // A partial post, new drafts, or a stage change since the toggle read the run: unchanged.
+  for (const current of [{ ...before, posted: ['P1', 'F1'] }, { ...before, drafts: [] }, { ...before, stage: 'posting' as const }]) {
+    expect(storeToggledPlan(current, toggled, rebuilt)).toBe(current)
+  }
 })
 
 test('preview view: an item on a thread with no reply target is tagged (R29)', () => {

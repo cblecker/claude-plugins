@@ -12,7 +12,7 @@ import { acceptDrafts, cleanDrafts, draftPrompt, draftsRejection, NO_BOARD, sele
 import { buildPlan, finishPosting, postReview, startPosting, submittedEvent } from './lib/posting'
 import type { PostResult, ShownPreview } from './lib/posting'
 import { cancelRun, INTERRUPTED, recoverPosting } from './lib/cleanup'
-import { applyKey, askPrompt, DRAFTING_RULES, drawView, PANE_ID, rewordPrompt, startDrafting, startReword, view } from './lib/pane'
+import { applyKey, askPrompt, DRAFTING_RULES, drawView, PANE_ID, rewordPrompt, startDrafting, startReword, storeToggledPlan, toggleReplyOnThread, view } from './lib/pane'
 import { agentEnded, begin, challenge, checked, grouped, prepared, selected, skipChallenges, slotGroups, spawnDescription, spawned, spawnName, stopAll, tick, unchecked } from './lib/machine'
 import type { Ended, Limits, SpawnOutcome, Step } from './lib/machine'
 import { agentSpecs, isOurType, lensType, REFUTER_TYPE, TOOL, typeName, VERIFIER_TYPE } from './lib/agents'
@@ -524,9 +524,22 @@ async function cancel($: EngineInterface) {
   for (const id of stops) if (id) stopAgent($, id)
 }
 
+// The reply-on-thread toggle: the plan is rebuilt from the same drafts (its anchors need
+// git), and stored as storeToggledPlan allows. Toggles run one at a time, each reading the run the previous one wrote, so presses in
+// quick succession all stick.
+let toggles: Promise<void> = Promise.resolve()
+async function onThread($: EngineInterface, id: string) {
+  const run = await getRun($)
+  const toggled = toggleReplyOnThread(run, id)
+  if (!toggled || toggled === run) return
+  const plan = await buildPlan(makeIo($), toggled, toggled.drafts)
+  await setRun($, (r) => storeToggledPlan(r, toggled, plan))
+}
+
 async function press($: EngineInterface, key: string, shown: ShownPreview | null) {
   try {
     if (key === 'draft') await draft($)
+    else if (key.startsWith('onthread-')) await (toggles = toggles.then(() => onThread($, key.slice('onthread-'.length))).catch((err) => debug($, `review pane: ${key} failed: ${message(err)}`)))
     else if (key === 'post') await post($, shown)
     else if (key === 'cancel') await cancel($)
     else if (key === 'skip-challenges') await dispatch($, (r, l) => skipChallenges(r, l))

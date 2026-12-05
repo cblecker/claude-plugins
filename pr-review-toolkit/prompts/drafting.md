@@ -42,9 +42,11 @@ Drafts should:
 
 A selected finding with an `existingReviewOverlap` whose `commentId` is set is
 drafted as a reply on that thread by default: acknowledge the original comment,
-add the new perspective, and avoid restating the concern. A finding whose
-`followUpItemId` is set replies on the user's own earlier thread: write it as
-the user following up on their own request, not as a newcomer to the thread.
+add the new perspective, and avoid restating the concern. A reply on a resolved
+thread may post as a new comment that links the thread, so write it to read
+sensibly either way. A finding whose `followUpItemId` is set replies on the
+user's own earlier thread: write it as the user following up on their own
+request, not as a newcomer to the thread.
 
 An overlap without a `commentId` has no reply target. Draft the finding as a
 `body` comment instead, and name the existing thread's path and line
@@ -56,9 +58,10 @@ Draft one reply per selected follow-up item, unless merged (below), on that
 item's thread, using its `commentId`. State plainly what is still open as of the
 reviewed head, in one or two sentences, drawing on the item's `evidence`; for a
 `partial` item say what was addressed and what remains. Do not restate the
-original request. A follow-up item without a `commentId` (an ask from a review
-summary) has no reply target: draft it as a `body` comment, naming the thread's
-`path` and `line` when the item has them.
+original request; as with overlap replies, a reply on a resolved thread may post
+as a new comment linking it. A follow-up item without a `commentId` (an ask from
+a review summary) has no reply target: draft it as a `body` comment, naming the
+thread's `path` and `line` when the item has them.
 
 ### One comment for one thread
 
