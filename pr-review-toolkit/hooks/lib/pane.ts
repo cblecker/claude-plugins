@@ -537,6 +537,8 @@ function findingItem(run: RunState, item: BoardItem, placement: Placement, cover
   const failure = challengeFailure(run, group)
   const meta = [
     item.verdict ? verdictSpan(item.verdict, failure) : null,
+    // An unanchored finding keeps its verdict; a challenge on it that failed shows beside it.
+    failure && item.verdict !== 'failed' ? verdictSpan('failed', failure) : null,
     item.lens ? span(item.lens, { dimColor: true }) : null,
     changedTag(item) ? span(changedTag(item), { dimColor: true }) : null,
     inFlight(group) ? span('being challenged…') : null,

@@ -223,6 +223,16 @@ test('board view: other findings and not posting say what they are and why they 
   expect(applyKey(run, 'more-F9')).toBe(run)
 })
 
+test('an unanchored finding whose challenge failed shows both, with the reason', () => {
+  const run = runOf({
+    stage: 'board',
+    candidates: { c1: { ...candidate('c1', 'code-reviewer', finding('Parser drops tokens', 'critical', 'a.go', 3)), check: { quote: 'missing' as const, inDiff: null } } },
+    groups: [{ id: 'F1', members: ['c1'], challenge: 'failed' }],
+    slots: { 'refuter:1': { role: 'refuter', groupIds: ['F1'], status: 'failed', deposited: false, reason: 'timed out after 15 minutes' } },
+  })
+  expect(textOf({ ...run, board: buildBoard(run, []) })).toContain('quote not found · challenge failed: timed out after 15 minutes')
+})
+
 test('dismiss moves a finding to Not posting, out of the selection and collapsed; restore brings it to Other findings', () => {
   const dismissed = applyKey(onBoard({ toggled: ['F1', 'F2'] }), 'dismiss-F2')!
   expect(dismissed.selected).toEqual(['F1'])
