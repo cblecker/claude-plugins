@@ -41,12 +41,8 @@ default-branch rename:
     branch and retry this skill."
   - Stop execution
 
-**Then ensure plan mode is active:**
-
-- If plan mode is not already active, call `EnterPlanMode` to switch into
-  planning before collecting and analyzing feedback
-- If plan mode is already active (check for "Plan mode is active" in system
-  context), proceed directly
+**Then ensure plan mode is active:** if the system context doesn't say "Plan
+mode is active", call `EnterPlanMode` before collecting feedback.
 
 ## Phase 1: Feedback Collection
 
@@ -144,8 +140,7 @@ Verify every claim:
 
 ### Analyze
 
-**For 5 or fewer items**, analyze and score inline — the context is small enough
-that agents add latency without improving quality.
+**For 5 or fewer items**, analyze and score inline.
 
 **For 6+ items, launch parallel Sonnet agents** (one per feedback item, or
 batched 3-5 items if many):
