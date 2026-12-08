@@ -53,6 +53,8 @@ export type Spawn = { agentId: string; subagentType: string; name: string; promp
 export type World = {
   opened: PaneOpenArgs[]; writes: { key: string; args: Record<string, unknown> }[]
   prompts: string[]; logged: string[]; toasts: string[]
+  // Native notifications raised, and the names the session was given.
+  notified: { title?: string; text: string }[]; renamed: string[]
   // The model each model call asked for, in order.
   models: string[]
   // The review's agents: what was spawned, which ended (by id, the list's status), what
@@ -72,7 +74,7 @@ export type World = {
 // refusing to send it.
 export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string, model: string) => string | null } = {}): World {
   const w: World = {
-    opened: [], writes: [], prompts: [], logged: [], toasts: [], models: [], spawns: [], ended: {}, stopped: [], types: [], viewed: [], files: {},
+    opened: [], writes: [], prompts: [], logged: [], toasts: [], notified: [], renamed: [], models: [], spawns: [], ended: {}, stopped: [], types: [], viewed: [], files: {},
     agent: (tail) => { const s = w.spawns.filter((x) => x.name.endsWith('-' + tail)).at(-1); if (!s) throw new Error('no agent ' + tail); return s.agentId },
   }
   on('process.run', async (_$, e) => {
@@ -134,5 +136,8 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
   on('prompt.submit', async (_$, e) => { w.prompts.push(e.text); return { text: e.text } })
   on('ui.log', async (_$, e) => { if (e.to !== 'debug') w.logged.push(e.text); return { value: undefined } })
   on('ui.toast', async (_$, e) => { w.toasts.push(e.text); return { value: undefined } })
+  on('ui.notify', async (_$, e) => { w.notified.push({ title: e.title, text: e.text }); return { value: { isSent: true as const, channel: 'terminal_bell' } } })
+  on('session.redact', async (_$, e) => ({ value: e.text }))
+  on('command.run', { command: 'rename' }, async (_$, e) => { w.renamed.push(e.args); return { text: '' } })
   return w
 }

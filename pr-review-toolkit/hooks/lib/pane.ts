@@ -6,7 +6,9 @@ import { replyTarget, rulesBlock, selectedItem } from './drafting'
 import { orderedCandidates } from './synthesis'
 import { totals } from './record'
 import { emptyPlan, postingBlockers, submittedEvent } from './posting'
-import { clean } from './text'
+import { clean, cutAt, oneLine } from './text'
+import { challengeFailure } from './machine'
+import type { ChallengeFailure } from './machine'
 import { blobUrl, commitUrl, prUrl, threadUrl } from './links'
 
 // The review pane, as pure code: the view of a run as a plain element spec, drawn with
@@ -42,17 +44,6 @@ export const DRAFTING_RULES = '/prompts/drafting.md'
 // characters, newlines for \r\n and separators.
 export { clean }
 
-// A string cut to at most `max` UTF-16 units, never between the halves of a surrogate pair.
-function cutAt(text: string, max: number): string {
-  const cut = text.slice(0, max)
-  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
-}
-// A one-line string, bounded: titles, labels and messages from the review or GitHub.
-const ONE_LINE_MAX = 2000
-const oneLine = (value: unknown, max = ONE_LINE_MAX): string => {
-  const line = clean(value).replace(/\s*\n\s*/g, ' ').trim()
-  return line.length > max ? cutAt(line, max - 1) + '…' : line
-}
 // Markdown draws at most 10000 characters.
 const MD_MAX = 9800
 function clip(text: string): string {
@@ -228,9 +219,13 @@ export const VERDICT_WORDS: Record<NonNullable<BoardItem['verdict']>, string> = 
 }
 // A verdict in its colour: one that stood is marked, one that leaves the finding in doubt warns.
 const DOUBT: readonly string[] = ['contested', 'unverifiable', 'failed', 'unanchored']
-const verdictSpan = (verdict: NonNullable<BoardItem['verdict']>): Span =>
+// A failed challenge names why, when its refuter left a reason; a failed re-challenge says
+// so, beside the verdict the finding keeps.
+const failedWords = (f: ChallengeFailure): string => (f.again ? 're-challenge failed' : VERDICT_WORDS.failed)
+const verdictSpan = (verdict: NonNullable<BoardItem['verdict']>, failure?: ChallengeFailure): Span =>
   verdict === 'survived' ? span('✓ ' + VERDICT_WORDS[verdict], { color: 'success' })
-    : span(VERDICT_WORDS[verdict], DOUBT.includes(verdict) ? { color: 'warning' } : { dimColor: true })
+    : verdict === 'failed' && failure ? span(`${failedWords(failure)}: ${oneLine(failure.reason, 160)}`, { color: 'warning' })
+      : span(VERDICT_WORDS[verdict], DOUBT.includes(verdict) ? { color: 'warning' } : { dimColor: true })
 
 // A fenced block for quoted code, its fence longer than any backtick run inside, its
 // language the path's extension so the quote is highlighted.
@@ -242,8 +237,8 @@ function fence(code: string, path = ''): string {
 }
 
 // The finding beside what the challenge found: the claim and its failure scenario, then the
-// refuter's reasoning and counter-quote.
-export function details(item: BoardItem): string {
+// refuter's reasoning and counter-quote, and why a challenge failed.
+export function details(item: BoardItem, failure?: ChallengeFailure): string {
   const parts: string[] = []
   if (item.quote) parts.push(fence(clean(item.quote), item.location?.path))
   if (item.claim) parts.push(`**Claim:** ${clean(item.claim)}`)
@@ -253,6 +248,11 @@ export function details(item: BoardItem): string {
   if (r) {
     parts.push(`**Challenge (${VERDICT_WORDS[r.verdict]}):** ${clean(r.reasoning)}`)
     if (r.counterQuote) parts.push(`**Counter-quote** at ${where(clean(r.counterQuote.path), r.counterQuote.line)}${r.counterCheck === 'ok' || r.counterCheck === 'moved' ? '' : ' (not found in the code)'}:\n${fence(clean(r.counterQuote.quote), r.counterQuote.path)}`)
+  }
+  if (failure) {
+    parts.push(`**${failure.again ? 'Re-challenge failed' : 'Challenge failed'}:** ${clean(failure.reason)}`)
+    if (failure.lastRejection) parts.push(`**Its last report was rejected:** ${clean(failure.lastRejection)}`)
+    if (failure.finalText) parts.push(`**Its last words:** ${clean(failure.finalText)}`)
   }
   if (item.suggestedFix) parts.push(`**Suggested fix:** ${clean(item.suggestedFix)}`)
   return parts.join('\n\n')
@@ -376,7 +376,8 @@ function challengeRows(run: RunState): ViewNode[] {
     const lead = run.candidates[g.members[0]!]
     const state = g.refutation ? verdictSpan(g.refutation.verdict)
       : g.challenge === 'running' ? span('being challenged…')
-        : span(g.challenge === 'queued' ? 'waiting for a refuter' : g.challenge === 'failed' ? 'challenge failed' : 'not challenged', g.challenge === 'failed' ? { color: 'warning' } : { dimColor: true })
+        : g.challenge === 'failed' ? verdictSpan('failed', challengeFailure(run, g))
+          : span(g.challenge === 'queued' ? 'waiting for a refuter' : 'not challenged', { dimColor: true })
     return line([span(`${g.id} ${oneLine(g.title || lead?.title || '', 200)} —`, inFlight(g) || g.refutation ? {} : { dimColor: true }), state])
   })
 }
@@ -534,15 +535,19 @@ function findingItem(run: RunState, item: BoardItem, placement: Placement, cover
   const placeHref = item.location ? blobUrl(run.pr, item.location.path, item.location.line) : undefined
   const narrowed = item.refutation?.tightenedClaim
   const teaser: Flow = open ? {} : { maxLines: 2 }
+  const group = run.groups.find((g) => g.id === item.id)
+  const failure = challengeFailure(run, group)
   const meta = [
-    item.verdict ? verdictSpan(item.verdict) : null,
+    item.verdict ? verdictSpan(item.verdict, failure) : null,
+    // An unanchored finding keeps its verdict; a challenge on it that failed shows beside it.
+    failure && item.verdict !== 'failed' ? verdictSpan('failed', failure) : null,
     item.lens ? span(item.lens, { dimColor: true }) : null,
     changedTag(item) ? span(changedTag(item), { dimColor: true }) : null,
-    inFlight(run.groups.find((g) => g.id === item.id)) ? span('being challenged…') : null,
+    inFlight(group) ? span('being challenged…') : null,
   ]
   const why = covered ? line(coveredBy(run, item), '') : placement !== 'recommended' && item.routingNote ? dim(oneLine(item.routingNote)) : null
   const tag = covered ? null : overlapTag(item)
-  const body = details(item)
+  const body = details(item, failure)
   const moves = [
     placement === 'recommended' && !posted ? button(`demote-${item.id}`, 'demote', { dimColor: true }) : null,
     placement !== 'notPosting' && !posted ? button(`dismiss-${item.id}`, 'dismiss', { dimColor: true }) : null,

@@ -223,6 +223,35 @@ test('board view: other findings and not posting say what they are and why they 
   expect(applyKey(run, 'more-F9')).toBe(run)
 })
 
+test('an unanchored finding whose challenge failed shows both, with the reason', () => {
+  const run = runOf({
+    stage: 'board',
+    candidates: { c1: { ...candidate('c1', 'code-reviewer', finding('Parser drops tokens', 'critical', 'a.go', 3)), check: { quote: 'missing' as const, inDiff: null } } },
+    groups: [{ id: 'F1', members: ['c1'], challenge: 'failed' }],
+    slots: { 'refuter:1': { role: 'refuter', groupIds: ['F1'], status: 'failed', deposited: false, reason: 'timed out after 15 minutes' } },
+  })
+  expect(textOf({ ...run, board: buildBoard(run, []) })).toContain('quote not found · challenge failed: timed out after 15 minutes')
+})
+
+test('a failed re-challenge shows beside the verdict the finding keeps; one still running shows nothing', () => {
+  const at = (status: 'failed' | 'running') => {
+    const run = runOf({
+      stage: 'board',
+      candidates: { c1: anchored('c1', 'Parser drops tokens', 'critical', 'a.go', 3) },
+      groups: [{ id: 'F1', members: ['c1'], challenge: status === 'failed' ? 'done' : 'running', refutation: survived }],
+      slots: {
+        'refuter:1': { role: 'refuter', groupIds: ['F1'], status: 'done', deposited: true },
+        'refuter:2': { role: 'refuter', groupIds: ['F1'], status, deposited: false, ...(status === 'failed' ? { reason: 'ended with error' } : {}) },
+      },
+    })
+    return { ...run, board: buildBoard(run, []), toggled: ['F1'] }
+  }
+  const failed = textOf(at('failed'))
+  expect(failed).toContain('✓ survived a challenge · re-challenge failed: ended with error · code-reviewer')
+  expect(failed).toContain('**Re-challenge failed:** ended with error')
+  expect(textOf(at('running'))).not.toContain('failed')
+})
+
 test('dismiss moves a finding to Not posting, out of the selection and collapsed; restore brings it to Other findings', () => {
   const dismissed = applyKey(onBoard({ toggled: ['F1', 'F2'] }), 'dismiss-F2')!
   expect(dismissed.selected).toEqual(['F1'])

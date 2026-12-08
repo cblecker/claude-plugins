@@ -2,6 +2,7 @@ import type { Candidate, QuoteCheck, Refutation, RunState, Slot } from './types'
 import { validateFindings, validateVerdicts } from './validate'
 import type { RefutationEntry } from './validate'
 import type { CounterCheck } from './checks'
+import { cutAt } from './text'
 
 const lines = (q: string): string => q.split('\n').map((l) => l.trim()).filter(Boolean).join('\n')
 // A counter-quote that is the finding's own quoted code, or part of it, shows nothing.
@@ -28,6 +29,33 @@ export function slotOf(run: RunState | null, agentId: string | undefined): [stri
 }
 
 type Out = { answer: string; run: RunState | null; added: string[] }
+
+// The answer to a deposit that fails validation: the errors to fix, at most ten.
+export const fixThese = (errors: string[]): string => `rejected: ${errors.slice(0, 10).join('; ')}. Fix exactly these and call again.`
+
+// What a refuter left behind besides its deposit, kept to say why its challenge failed
+// (machine.ts challengeFailure): its last report that failed validation, and its final
+// text. Kept only for a refuter that has not deposited.
+const REJECTION_MAX = 300
+export const FINAL_TEXT_MAX = 500
+const cut = (text: string, max: number): string => (text.length > max ? cutAt(text, max) + '…' : text)
+function undeposited(run: RunState | null, agentId: string | undefined): [string, Slot] | null {
+  const hit = slotOf(run, agentId)
+  return hit && hit[1].role === 'refuter' && !hit[1].deposited ? hit : null
+}
+export const keepsFinalText = (run: RunState | null, agentId: string): boolean => !!undeposited(run, agentId)
+export function rejectRefutation(run: RunState | null, agentId: string | undefined, errors: string[]): { answer: string; run: RunState | null } {
+  const answer = fixThese(errors)
+  const hit = undeposited(run, agentId)
+  if (!run || !hit) return { answer, run }
+  return { answer, run: { ...run, slots: { ...run.slots, [hit[0]]: { ...hit[1], lastRejection: cut(answer.slice('rejected: '.length), REJECTION_MAX) } } } }
+}
+export function noteFinalText(run: RunState | null, agentId: string, text: string): RunState | null {
+  const hit = undeposited(run, agentId)
+  const said = text.trim()
+  if (!run || !hit || !said) return run
+  return { ...run, slots: { ...run.slots, [hit[0]]: { ...hit[1], finalText: cut(said, FINAL_TEXT_MAX) } } }
+}
 
 // An agent the run does not know yet may be one whose spawn has not been recorded: while
 // a slot is still starting, it is told to call again rather than to stop.
@@ -56,7 +84,7 @@ export function applyFindings(run: RunState | null, agentId: string | undefined,
   const refused = refusal(run, slot, 'finder', 'finding')
   if (refused) return { answer: refused, run, added: [] }
   const v = validateFindings(input)
-  if ('errors' in v) return { answer: `rejected: ${v.errors.slice(0, 10).join('; ')}. Fix exactly these and call again.`, run, added: [] }
+  if ('errors' in v) return { answer: fixThese(v.errors), run, added: [] }
   const lens = slot.lens ?? 'unknown'
   const candidates = { ...run.candidates }
   const added: string[] = []
@@ -81,7 +109,7 @@ export function applyVerdicts(run: RunState | null, agentId: string | undefined,
   const refused = refusal(run, slot, 'verifier', 'finding')
   if (refused) return { answer: refused, run, added: [] }
   const v = validateVerdicts(input, run.followUp?.threads.map((t) => t.id) ?? [])
-  if ('errors' in v) return { answer: `rejected: ${v.errors.slice(0, 10).join('; ')}. Fix exactly these and call again.`, run, added: [] }
+  if ('errors' in v) return { answer: fixThese(v.errors), run, added: [] }
   return { answer: ACCEPTED, run: { ...withSlot(run, key, slot), verdicts: v.verdicts }, added: [] }
 }
 

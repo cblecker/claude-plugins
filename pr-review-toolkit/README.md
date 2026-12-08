@@ -33,6 +33,11 @@ claude --worktree '<pr-url>' /review-pr
 turn is spent on it. The review pane opens beside the conversation without
 taking the keyboard; `/review-board` opens or focuses it.
 
+Once the PR is resolved, the session is named after it (`Review owner/repo#N`).
+A native notification is raised when the board is ready, when the review fails,
+and when posting ends; it goes through your notification channel (`/config`), so
+a channel set to off sends none.
+
 If you review PRs often, wrap this in a shell function that takes a PR URL.
 
 ## Commands
@@ -106,7 +111,9 @@ diff is tagged, since it cannot carry a line comment.
 Refuters get each critical and important finding's location, quote, claim and
 failure scenario, not the finder's argument, and try to disprove it. Their
 verdict is refuted, narrowed, survived or unverifiable. A refutation counts only
-with a counter-quote that code finds in the file; without one it is contested.
+with a counter-quote that code finds in the file; without one it is contested. A
+challenge that fails says why: the refuter's end (timed out, ended with an
+error), the last report the deposit tool rejected, and its last words.
 
 Routing follows one rule: a refuter's word alone never moves a finding down.
 
