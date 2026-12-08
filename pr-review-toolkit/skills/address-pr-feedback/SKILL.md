@@ -204,6 +204,9 @@ Each scoring agent receives the analysis and applies this rubric (0-100 scale):
 
 Return score with rationale.
 
+If an advisor tool is available, call it after scoring and before Phase 3, and
+revise any recommendation or score it disputes.
+
 ## Phase 3: Action Confirmation
 
 Order items by score (highest first).
