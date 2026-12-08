@@ -15,7 +15,6 @@ Personal Claude Code plugin marketplace
 ├── pr-review-toolkit/         # Custom plugin: PR review mod, address-pr-feedback skill
 ├── rh-dataverse/              # MCP wrapper: Red Hat Dataverse, Rover people skill
 ├── rh-gworkspace/             # MCP wrapper: Red Hat Google Workspace, write guard hook
-├── sandbox-ssh-fix/           # Custom plugin: macOS sandbox git-over-SSH workaround
 ├── slack/                     # Custom plugin: Slack message formatting
 └── CLAUDE.md
 ```
