@@ -216,8 +216,7 @@ export function advance(run: RunState, limits: Limits, effects: Effect[] = []): 
     let moved = false
     const groups = run.groups.map((g) => {
       if (g.challenge !== 'running' && g.challenge !== 'queued') return g
-      // The newest refuter of the group: an earlier one (skipped, failed) may hold it too.
-      const slot = [...slots].reverse().find((s) => s.role === 'refuter' && s.groupIds?.includes(g.id))
+      const slot = newestRefuter(slots, g.id)
       if (!slot || !settled(slot)) return g
       // A re-challenge that failed keeps the verdict the group had.
       moved = true
@@ -312,6 +311,22 @@ export function skipChallenges(cur: RunState | null, limits: Limits): Step {
   }
   const groups = cur.groups.map((g) => (g.challenge === 'queued' || g.challenge === 'running') && !g.refutation ? { ...g, challenge: 'none' as const } : g)
   return routeRun({ ...cur, slots, groups, skipChallenges: true }, effects)
+}
+
+// The newest refuter of a group: an earlier one (skipped, failed) may hold it too.
+export function newestRefuter(slots: readonly Slot[], groupId: string): Slot | undefined {
+  return [...slots].reverse().find((s) => s.role === 'refuter' && s.groupIds?.includes(groupId))
+}
+
+// Why a group's challenge failed: its newest refuter's end, the last report the deposit
+// tool rejected, and what the agent last wrote. Read when asked, so a final text that
+// lands after the slot settled still shows. Undefined unless a refuter failed on it.
+export type ChallengeFailure = { reason: string } & Pick<Slot, 'lastRejection' | 'finalText'>
+export function challengeFailure(run: RunState, group: Group | undefined): ChallengeFailure | undefined {
+  if (group?.challenge !== 'failed') return undefined
+  const slot = newestRefuter(Object.values(run.slots), group.id)
+  if (!slot || slot.deposited) return undefined
+  return { reason: slot.reason ?? 'ended without a report', lastRejection: slot.lastRejection, finalText: slot.finalText }
 }
 
 // "Challenge" on a board item: one refuter for that group, now.

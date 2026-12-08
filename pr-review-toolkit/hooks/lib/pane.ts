@@ -6,7 +6,9 @@ import { replyTarget, rulesBlock, selectedItem } from './drafting'
 import { orderedCandidates } from './synthesis'
 import { totals } from './record'
 import { emptyPlan, postingBlockers, submittedEvent } from './posting'
-import { clean } from './text'
+import { clean, cutAt, oneLine } from './text'
+import { challengeFailure } from './machine'
+import type { ChallengeFailure } from './machine'
 import { blobUrl, commitUrl, prUrl, threadUrl } from './links'
 
 // The review pane, as pure code: the view of a run as a plain element spec, drawn with
@@ -42,17 +44,6 @@ export const DRAFTING_RULES = '/prompts/drafting.md'
 // characters, newlines for \r\n and separators.
 export { clean }
 
-// A string cut to at most `max` UTF-16 units, never between the halves of a surrogate pair.
-function cutAt(text: string, max: number): string {
-  const cut = text.slice(0, max)
-  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
-}
-// A one-line string, bounded: titles, labels and messages from the review or GitHub.
-const ONE_LINE_MAX = 2000
-const oneLine = (value: unknown, max = ONE_LINE_MAX): string => {
-  const line = clean(value).replace(/\s*\n\s*/g, ' ').trim()
-  return line.length > max ? cutAt(line, max - 1) + '…' : line
-}
 // Markdown draws at most 10000 characters.
 const MD_MAX = 9800
 function clip(text: string): string {
@@ -228,10 +219,11 @@ export const VERDICT_WORDS: Record<NonNullable<BoardItem['verdict']>, string> = 
 }
 // A verdict in its colour: one that stood is marked, one that leaves the finding in doubt warns.
 const DOUBT: readonly string[] = ['contested', 'unverifiable', 'failed', 'unanchored']
-const failedWords = (f: ChallengeFailure | undefined): string => (f ? `challenge failed: ${oneLine(f.reason, 160)}` : VERDICT_WORDS.failed)
-const verdictSpan = (verdict: NonNullable<BoardItem['verdict']>): Span =>
+// A failed challenge names why, when its refuter left a reason.
+const verdictSpan = (verdict: NonNullable<BoardItem['verdict']>, failure?: ChallengeFailure): Span =>
   verdict === 'survived' ? span('✓ ' + VERDICT_WORDS[verdict], { color: 'success' })
-    : span(VERDICT_WORDS[verdict], DOUBT.includes(verdict) ? { color: 'warning' } : { dimColor: true })
+    : verdict === 'failed' && failure ? span(`${VERDICT_WORDS.failed}: ${oneLine(failure.reason, 160)}`, { color: 'warning' })
+      : span(VERDICT_WORDS[verdict], DOUBT.includes(verdict) ? { color: 'warning' } : { dimColor: true })
 
 // A fenced block for quoted code, its fence longer than any backtick run inside, its
 // language the path's extension so the quote is highlighted.
@@ -240,22 +232,6 @@ function fence(code: string, path = ''): string {
   const f = '`'.repeat(longest + 1)
   const language = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? ''
   return `${f}${language}\n${code}\n${f}`
-}
-
-// Why a group's challenge failed, from its newest refuter: the slot's reason, the last
-// report the deposit tool rejected, and what the agent last wrote. Read from the run as
-// drawn, so a final text that lands after the slot settled still shows. Undefined when
-// no refuter failed on it.
-export type ChallengeFailure = { reason: string; rejection?: string; lastWords?: string }
-export function challengeFailure(run: RunState, groupId: string): ChallengeFailure | undefined {
-  if (run.groups.find((g) => g.id === groupId)?.challenge !== 'failed') return undefined
-  const slot = Object.values(run.slots).reverse().find((s) => s.role === 'refuter' && s.groupIds?.includes(groupId))
-  if (!slot || slot.deposited) return undefined
-  return {
-    reason: slot.reason ?? 'ended without a report',
-    ...(slot.lastRejection ? { rejection: slot.lastRejection } : {}),
-    ...(slot.finalText ? { lastWords: slot.finalText } : {}),
-  }
 }
 
 // The finding beside what the challenge found: the claim and its failure scenario, then the
@@ -273,8 +249,8 @@ export function details(item: BoardItem, failure?: ChallengeFailure): string {
   }
   if (!r && failure) {
     parts.push(`**Challenge failed:** ${clean(failure.reason)}`)
-    if (failure.rejection) parts.push(`**Its last report was rejected:** ${clean(failure.rejection)}`)
-    if (failure.lastWords) parts.push(`**Its last words:** ${clean(failure.lastWords)}`)
+    if (failure.lastRejection) parts.push(`**Its last report was rejected:** ${clean(failure.lastRejection)}`)
+    if (failure.finalText) parts.push(`**Its last words:** ${clean(failure.finalText)}`)
   }
   if (item.suggestedFix) parts.push(`**Suggested fix:** ${clean(item.suggestedFix)}`)
   return parts.join('\n\n')
@@ -398,7 +374,7 @@ function challengeRows(run: RunState): ViewNode[] {
     const lead = run.candidates[g.members[0]!]
     const state = g.refutation ? verdictSpan(g.refutation.verdict)
       : g.challenge === 'running' ? span('being challenged…')
-        : g.challenge === 'failed' ? span(failedWords(challengeFailure(run, g.id)), { color: 'warning' })
+        : g.challenge === 'failed' ? verdictSpan('failed', challengeFailure(run, g))
           : span(g.challenge === 'queued' ? 'waiting for a refuter' : 'not challenged', { dimColor: true })
     return line([span(`${g.id} ${oneLine(g.title || lead?.title || '', 200)} —`, inFlight(g) || g.refutation ? {} : { dimColor: true }), state])
   })
@@ -557,12 +533,13 @@ function findingItem(run: RunState, item: BoardItem, placement: Placement, cover
   const placeHref = item.location ? blobUrl(run.pr, item.location.path, item.location.line) : undefined
   const narrowed = item.refutation?.tightenedClaim
   const teaser: Flow = open ? {} : { maxLines: 2 }
-  const failure = item.verdict === 'failed' ? challengeFailure(run, item.id) : undefined
+  const group = run.groups.find((g) => g.id === item.id)
+  const failure = challengeFailure(run, group)
   const meta = [
-    failure ? span(failedWords(failure), { color: 'warning' }) : item.verdict ? verdictSpan(item.verdict) : null,
+    item.verdict ? verdictSpan(item.verdict, failure) : null,
     item.lens ? span(item.lens, { dimColor: true }) : null,
     changedTag(item) ? span(changedTag(item), { dimColor: true }) : null,
-    inFlight(run.groups.find((g) => g.id === item.id)) ? span('being challenged…') : null,
+    inFlight(group) ? span('being challenged…') : null,
   ]
   const why = covered ? line(coveredBy(run, item), '') : placement !== 'recommended' && item.routingNote ? dim(oneLine(item.routingNote)) : null
   const tag = covered ? null : overlapTag(item)

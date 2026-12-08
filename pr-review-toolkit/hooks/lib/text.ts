@@ -10,6 +10,18 @@ export function clean(value: unknown): string {
   return String(value ?? '').replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(CONTROL, ' ').replace(BIDI, '')
 }
 
+// A string cut to at most `max` UTF-16 units, never between the halves of a surrogate pair.
+export function cutAt(text: string, max: number): string {
+  const cut = text.slice(0, max)
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
+}
+// A one-line string, bounded: titles, labels and messages from the review or GitHub.
+const ONE_LINE_MAX = 2000
+export const oneLine = (value: unknown, max = ONE_LINE_MAX): string => {
+  const line = clean(value).replace(/\s*\n\s*/g, ' ').trim()
+  return line.length > max ? cutAt(line, max - 1) + '…' : line
+}
+
 // HTML comments are template instructions and bot markers, never shown on
 // GitHub. Only closed comments go: an unclosed opener is usually the tag named
 // in inline code, and stripping to the end would delete everything after it.
