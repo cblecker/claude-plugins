@@ -219,10 +219,12 @@ export const VERDICT_WORDS: Record<NonNullable<BoardItem['verdict']>, string> = 
 }
 // A verdict in its colour: one that stood is marked, one that leaves the finding in doubt warns.
 const DOUBT: readonly string[] = ['contested', 'unverifiable', 'failed', 'unanchored']
-// A failed challenge names why, when its refuter left a reason.
+// A failed challenge names why, when its refuter left a reason; a failed re-challenge says
+// so, beside the verdict the finding keeps.
+const failedWords = (f: ChallengeFailure): string => (f.again ? 're-challenge failed' : VERDICT_WORDS.failed)
 const verdictSpan = (verdict: NonNullable<BoardItem['verdict']>, failure?: ChallengeFailure): Span =>
   verdict === 'survived' ? span('✓ ' + VERDICT_WORDS[verdict], { color: 'success' })
-    : verdict === 'failed' && failure ? span(`${VERDICT_WORDS.failed}: ${oneLine(failure.reason, 160)}`, { color: 'warning' })
+    : verdict === 'failed' && failure ? span(`${failedWords(failure)}: ${oneLine(failure.reason, 160)}`, { color: 'warning' })
       : span(VERDICT_WORDS[verdict], DOUBT.includes(verdict) ? { color: 'warning' } : { dimColor: true })
 
 // A fenced block for quoted code, its fence longer than any backtick run inside, its
@@ -235,7 +237,7 @@ function fence(code: string, path = ''): string {
 }
 
 // The finding beside what the challenge found: the claim and its failure scenario, then the
-// refuter's reasoning and counter-quote, or why the challenge failed.
+// refuter's reasoning and counter-quote, and why a challenge failed.
 export function details(item: BoardItem, failure?: ChallengeFailure): string {
   const parts: string[] = []
   if (item.quote) parts.push(fence(clean(item.quote), item.location?.path))
@@ -247,8 +249,8 @@ export function details(item: BoardItem, failure?: ChallengeFailure): string {
     parts.push(`**Challenge (${VERDICT_WORDS[r.verdict]}):** ${clean(r.reasoning)}`)
     if (r.counterQuote) parts.push(`**Counter-quote** at ${where(clean(r.counterQuote.path), r.counterQuote.line)}${r.counterCheck === 'ok' || r.counterCheck === 'moved' ? '' : ' (not found in the code)'}:\n${fence(clean(r.counterQuote.quote), r.counterQuote.path)}`)
   }
-  if (!r && failure) {
-    parts.push(`**Challenge failed:** ${clean(failure.reason)}`)
+  if (failure) {
+    parts.push(`**${failure.again ? 'Re-challenge failed' : 'Challenge failed'}:** ${clean(failure.reason)}`)
     if (failure.lastRejection) parts.push(`**Its last report was rejected:** ${clean(failure.lastRejection)}`)
     if (failure.finalText) parts.push(`**Its last words:** ${clean(failure.finalText)}`)
   }

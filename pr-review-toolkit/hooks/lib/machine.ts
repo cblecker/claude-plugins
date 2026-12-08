@@ -320,13 +320,15 @@ export function newestRefuter(slots: readonly Slot[], groupId: string): Slot | u
 
 // Why a group's challenge failed: its newest refuter's end, the last report the deposit
 // tool rejected, and what the agent last wrote. Read when asked, so a final text that
-// lands after the slot settled still shows. Undefined unless a refuter failed on it.
-export type ChallengeFailure = { reason: string } & Pick<Slot, 'lastRejection' | 'finalText'>
+// lands after the slot settled still shows. Undefined unless the newest refuter ended
+// without a report on a group whose challenge failed, or on a re-challenge (`again`) of a
+// group that keeps its earlier verdict.
+export type ChallengeFailure = { again: boolean; reason: string } & Pick<Slot, 'lastRejection' | 'finalText'>
 export function challengeFailure(run: RunState, group: Group | undefined): ChallengeFailure | undefined {
-  if (group?.challenge !== 'failed') return undefined
+  if (!group || (group.challenge !== 'failed' && !group.refutation)) return undefined
   const slot = newestRefuter(Object.values(run.slots), group.id)
-  if (!slot || slot.deposited) return undefined
-  return { reason: slot.reason ?? 'ended without a report', lastRejection: slot.lastRejection, finalText: slot.finalText }
+  if (!slot || slot.deposited || (slot.status !== 'failed' && slot.status !== 'lost')) return undefined
+  return { again: !!group.refutation, reason: slot.reason ?? 'ended without a report', lastRejection: slot.lastRejection, finalText: slot.finalText }
 }
 
 // "Challenge" on a board item: one refuter for that group, now.

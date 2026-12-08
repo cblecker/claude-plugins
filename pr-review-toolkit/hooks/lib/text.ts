@@ -17,8 +17,10 @@ export function cutAt(text: string, max: number): string {
 }
 // A one-line string, bounded: titles, labels and messages from the review or GitHub.
 const ONE_LINE_MAX = 2000
+// Split rather than a /\s*\n\s*/ regex, which is quadratic on long runs of whitespace;
+// clean() has already made every line break a \n.
 export const oneLine = (value: unknown, max = ONE_LINE_MAX): string => {
-  const line = clean(value).replace(/\s*\n\s*/g, ' ').trim()
+  const line = clean(value).split('\n').map((l) => l.trim()).filter(Boolean).join(' ')
   return line.length > max ? cutAt(line, max - 1) + '…' : line
 }
 

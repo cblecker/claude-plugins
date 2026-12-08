@@ -16,6 +16,8 @@ test('runNotice: the board ready, a failure, and the end of posting notify; noth
     ['cancelled', at('finding'), at('failed', { error: CANCELLED }), null],
     ['posted', at('posting'), at('done'), 'Review posted'],
     ['posting failed', at('posting'), at('preview', { error: 'Posting failed: 500' }), 'Posting failed: 500'],
+    ['an error on several lines', at('posting'), at('preview', { error: 'Posting failed:\r\n\n   500  \n' }), 'Posting failed: 500'],
+    ['an error with a long run of spaces', at('posting'), at('preview', { error: `a${' '.repeat(100000)}b` }), `a${' '.repeat(298)}…`],
     ['posting interrupted', at('posting'), at('done', { error: INTERRUPTED }), INTERRUPTED],
     ['a challenge on the board', at('board', { board }), at('board', { board, groups: [] }), null],
     ['drafting', at('board', { board }), at('drafting', { board }), null],

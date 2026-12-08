@@ -209,7 +209,7 @@ test('a failed challenge says why: the reason, the rejected report and the last 
   expect(body).toContain('**Its last report was rejected:** verdicts[0].reasoning is required')
   expect(body).toContain('**Its last words:** I could not read b.go')
   const read = await $.tool.call({ tool: 'mcp__pr-review-toolkit__get_finding', id: 'F1' } as Parameters<typeof $.tool.call>[0])
-  expect(String(read.result)).toContain('"challengeFailure":{"reason":"ended with error"')
+  expect(String(read.result)).toContain('"challengeFailure":{"again":false,"reason":"ended with error"')
   await ui.unmount()
 })
 
