@@ -37,6 +37,7 @@ test('a review goes from /review-pr to posted through the pane, with its own age
   expect(started.context?.[0]).toMatch(/mcp__pr-review-toolkit__get_finding/)
   await clock.settle()
   expect(w.opened[0]).toEqual({ id: 'pr-review', title: 'PR review' })
+  expect(w.renamed).toEqual(['Review o/r#1'])
 
   // Prepared and selected in code: one lens, spawned with its prompt and a findable name.
   expect(w.spawns.map((s) => s.subagentType)).toEqual(['pr-review-toolkit:lens-code-reviewer'])
@@ -82,6 +83,7 @@ test('a review goes from /review-pr to posted through the pane, with its own age
 
   // The board: F1 recommended and selected, F2 not posting with its reason.
   expect(await shows(/^Recommended to post \(1\) /)).toBe(true)
+  expect(w.notified).toEqual([{ title: 'o/r#1', text: 'Review ready: 1 recommended (1 critical), 0 other' }])
   expect((await ui.find({ key: 'sel-F1' }))?.props.label).toBe('[x]')
   expect(await shows("Refuted: the refuter's counter-quote is in the code.")).toBe(true)
   expect(await ui.find({ key: 'restore-F2' })).toBeDefined()
@@ -104,6 +106,7 @@ test('a review goes from /review-pr to posted through the pane, with its own age
   expect(w.writes.map((x) => x.key)).toEqual(WRITES)
   expect(w.writes[1]!.args).toMatchObject({ path: 'a.go', line: 4, body: 'This keeps only the first token.' })
   expect(await shows('Posted to o/r#1.')).toBe(true)
+  expect(w.notified.at(-1)).toEqual({ title: 'o/r#1', text: 'Review posted' })
   await ui.unmount()
 })
 
@@ -189,6 +192,26 @@ async function toChallenging($: Engine, on: On) {
   await clock.settle()
   return { clock, w, ui }
 }
+
+test('a failed challenge says why: the reason, the rejected report and the last words', async ($, on) => {
+  const { clock, w, ui } = await toChallenging($, on)
+  const refuter = w.agent('refuter-1')
+  const rejected = await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_refutation', agentId: refuter, verdicts: [{ id: 'F1', verdict: 'survived' }] } as Parameters<typeof $.tool.call>[0])
+  expect(rejected.result).toMatch(/^rejected: /)
+  await $.agent.report({ agentId: refuter, subagentType: 'pr-review-toolkit:refuter', provider: { plugin: 'pr-review-toolkit', tier: 'user' }, status: 'failed', text: 'I could not read b.go' } as Parameters<typeof $.agent.report>[0])
+  w.ended[refuter] = 'failed'
+  await $.turn.complete(turnEnd(refuter, 'error'))
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: 'challenge failed: ended with error' })).toBeDefined()
+  await ui.press({ key: 'more-F1' })
+  const body = String((await ui.find({ key: 'details-F1' }))?.props.text)
+  expect(body).toContain('**Challenge failed:** ended with error')
+  expect(body).toContain('**Its last report was rejected:** verdicts[0].reasoning is required')
+  expect(body).toContain('**Its last words:** I could not read b.go')
+  const read = await $.tool.call({ tool: 'mcp__pr-review-toolkit__get_finding', id: 'F1' } as Parameters<typeof $.tool.call>[0])
+  expect(String(read.result)).toContain('"challengeFailure":{"reason":"ended with error"')
+  await ui.unmount()
+})
 
 test('skip challenges stops the refuter and routes the board unchallenged', async ($, on) => {
   const { clock, w, ui } = await toChallenging($, on)

@@ -38,6 +38,9 @@ export type Slot = {
   // Spawns refused for the concurrency limit so far (the slot is queued again), and the
   // tokens the agent had used at the last tick (the pane's live count).
   attempts?: number; tokens?: number
+  // Why a slot that ends without a deposit failed, beyond `reason`: the deposit tool's
+  // last rejection and the agent's final text.
+  lastRejection?: string; finalText?: string
 }
 
 // A refuter's answer on one group. `contested` is code's, not the refuter's: a `refuted`

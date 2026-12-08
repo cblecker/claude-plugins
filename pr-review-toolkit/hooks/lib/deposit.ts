@@ -29,6 +29,25 @@ export function slotOf(run: RunState | null, agentId: string | undefined): [stri
 
 type Out = { answer: string; run: RunState | null; added: string[] }
 
+// What a slot's agent left behind besides its deposit, kept to explain a slot that ends
+// without one: the deposit tool's last rejection while it ran, and the agent's final text.
+const REJECTION_MAX = 300
+const FINAL_TEXT_MAX = 500
+const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}…` : text)
+export function noteRejection(run: RunState | null, agentId: string | undefined, answer: string): RunState | null {
+  const hit = slotOf(run, agentId)
+  if (!run || !hit || !answer.startsWith('rejected:')) return run
+  const [key, slot] = hit
+  if (slot.deposited || (slot.status !== 'running' && slot.status !== 'starting')) return run
+  return { ...run, slots: { ...run.slots, [key]: { ...slot, lastRejection: cut(answer.slice('rejected:'.length).trim(), REJECTION_MAX) } } }
+}
+export function noteFinalText(run: RunState | null, agentId: string, text: string): RunState | null {
+  const hit = slotOf(run, agentId)
+  const said = text.trim()
+  if (!run || !hit || !said || hit[1].deposited) return run
+  return { ...run, slots: { ...run.slots, [hit[0]]: { ...hit[1], finalText: cut(said, FINAL_TEXT_MAX) } } }
+}
+
 // An agent the run does not know yet may be one whose spawn has not been recorded: while
 // a slot is still starting, it is told to call again rather than to stop.
 export const NOT_READY = 'rejected: the review is still registering this agent. Call the tool again with the same input.'
