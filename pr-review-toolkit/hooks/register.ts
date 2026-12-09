@@ -1,9 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, ModelEffort, PluginOptions, Register, UiOpenResult } from 'claude-code'
 import type { ResumePointer, RunState } from './lib/types'
-import { isWorking } from './lib/types'
+import { isWorking, slotOf } from './lib/types'
 import type { Io } from './lib/io'
-import { applyFindings, applyRefutations, applyVerdicts, FINAL_TEXT_MAX, keepsFinalText, noteFinalText, rejectRefutation, slotOf, unknownAgent } from './lib/deposit'
+import { applyFindings, applyRefutations, applyVerdicts, FINAL_TEXT_MAX, keepsFinalText, noteFinalText, rejectRefutation, unknownAgent } from './lib/deposit'
 import { runNotice, sessionName } from './lib/notify'
 import { prepareReview } from './lib/prepare'
 import { selectLenses } from './lib/select'
@@ -14,7 +14,7 @@ import { buildPlan, finishPosting, postReview, startPosting, submittedEvent } fr
 import type { PostResult, ShownPreview } from './lib/posting'
 import { cancelRun, INTERRUPTED, recoverPosting } from './lib/cleanup'
 import { applyKey, askPrompt, DRAFTING_RULES, drawView, PANE_ID, rewordPrompt, startDrafting, startReword, storeToggledPlan, toggleReplyOnThread, view } from './lib/pane'
-import { agentEnded, begin, challenge, challengeFailure, checked, grouped, prepared, selected, skipChallenges, slotGroups, spawnDescription, spawned, spawnName, stopAll, tick, unchecked } from './lib/machine'
+import { agentEnded, begin, challenge, challengeFailure, checked, ENDED, grouped, prepared, selected, skipChallenges, slotGroups, spawnDescription, spawned, spawnName, stopAll, tick, unchecked } from './lib/machine'
 import type { Ended, Limits, SpawnOutcome, Step } from './lib/machine'
 import { agentSpecs, isOurType, lensType, REFUTER_TYPE, TOOL, typeName, VERIFIER_TYPE } from './lib/agents'
 import { finderPrompt, refuterPrompt, verifierPrompt } from './lib/prompts'
@@ -28,6 +28,7 @@ import { latestFile, latestName, readPointer, readSaved, recordFile, restoreRun,
 import { learnStyle, readStyle, STYLE_KEY, styleBlock } from './lib/style'
 import { memoryKey, readMemory, rememberRun, staleKeys } from './lib/memory'
 import type { PrMemory } from './lib/memory'
+import { errorMessage } from './lib/text'
 
 // The review mod: one file over a pure lib. `$` never crosses a file import, and
 // read/update need an atom declared in the file whose hooks use it, so every hook and
@@ -57,16 +58,15 @@ function announce($: EngineInterface, before: RunState | null, after: RunState |
   if (notice) {
     void $.ui.notify(notice.text, { title: notice.title, key: notice.key })
       .then((r) => { if (!r.isSent) debug($, `review notification not sent: ${r.reason}`) })
-      .catch((err) => debug($, `review notification not sent: ${message(err)}`))
+      .catch((err) => debug($, `review notification not sent: ${errorMessage(err)}`))
   }
   const name = sessionName(before, after)
-  if (name) void $.command.run({ command: 'rename', args: name }).catch((err) => debug($, `review session not renamed: ${message(err)}`))
+  if (name) void $.command.run({ command: 'rename', args: name }).catch((err) => debug($, `review session not renamed: ${errorMessage(err)}`))
 }
 // The resume pointer, kept with the conversation (a resume or fork brings it back, /clear
 // does not).
 const resumeRef = { plugin: 'pr-review-toolkit', key: 'resume' } as const
 
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 const debug = ($: EngineInterface, text: string) => $.ui.log(text, { to: 'debug' })
 const TICK_MS = 30000
 
@@ -98,7 +98,7 @@ async function openPane($: EngineInterface, asked: boolean): Promise<UiOpenResul
     if (!opened.isPlaced && !asked) $.ui.toast('PR review: run /review-board to open the review pane')
     return opened
   } catch (err) {
-    debug($, `review pane not opened: ${message(err)}`)
+    debug($, `review pane not opened: ${errorMessage(err)}`)
     return null
   }
 }
@@ -106,13 +106,13 @@ async function openPane($: EngineInterface, asked: boolean): Promise<UiOpenResul
 // TaskStop, never awaited: a session end has 1.5 s for every hook, and an agent that
 // already ended makes it fail harmlessly.
 function stopAgent($: EngineInterface, agentId: string) {
-  void $.tool.call({ tool: 'TaskStop', task_id: agentId }).catch((err) => debug($, `review agent ${agentId} not stopped: ${message(err)}`))
+  void $.tool.call({ tool: 'TaskStop', task_id: agentId }).catch((err) => debug($, `review agent ${agentId} not stopped: ${errorMessage(err)}`))
 }
 
 // A request for Claude, never awaited: `$.prompt.submit` resolves only when its turn
 // starts, and Claude may be working.
 function tell($: EngineInterface, text: string) {
-  void $.prompt.submit({ text }).catch((err) => $.ui.log(`The review pane could not send its request to Claude: ${message(err)}`))
+  void $.prompt.submit({ text }).catch((err) => $.ui.log(`The review pane could not send its request to Claude: ${errorMessage(err)}`))
 }
 
 // The plugin options, set by register (a change reloads the module), and per-run caches,
@@ -162,16 +162,23 @@ async function remember($: EngineInterface, run: RunState) {
   if (!options.memory || !run.board || !run.pr.owner) return
   const key = memoryKey(run.pr)
   try {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const held = await $.store.get(key, { isVersioned: true })
-      const next = rememberRun(readMemory(held.value), run, await $.clock.now())
-      const out = await $.store.set(key, next, { ifVersion: held.version })
-      if (out.isSet) return
-    }
-    debug($, `review memory for ${key} not written: the store kept changing`)
+    const now = await $.clock.now()
+    if (!(await updateStore($, key, (v) => rememberRun(readMemory(v), run, now)))) debug($, `review memory for ${key} not written: the store kept changing`)
   } catch (err) {
-    debug($, `review memory for ${key} not written: ${message(err)}`)
+    debug($, `review memory for ${key} not written: ${errorMessage(err)}`)
   }
+}
+
+// A versioned read-modify-write of one store key, tried again when another write got
+// there first. A null from `fn` writes nothing. False when the retries ran out.
+async function updateStore($: EngineInterface, key: string, fn: (value: unknown) => unknown): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const held = await $.store.get(key, { isVersioned: true })
+    const next = fn(held.value)
+    if (next === null) return true
+    if ((await $.store.set(key, next, { ifVersion: held.version })).isSet) return true
+  }
+  return false
 }
 
 // Memory follows what the person does on the board: it is written when the board is
@@ -207,31 +214,52 @@ async function writeRecord($: EngineInterface, file: { name: string; text: strin
     await $.fs.write(`${dir}/${file.name}`, file.text)
     return true
   } catch (err) {
-    debug($, `review record ${file.name} not written: ${message(err)}`)
+    debug($, `review record ${file.name} not written: ${errorMessage(err)}`)
     return false
   }
 }
 
 // The run's latest state, written after every change, one write at a time in order. A
 // state that cannot be written drops the resume pointer: a resume must never bring back
-// an older state (a preview whose review has since posted).
-let snapshots: Promise<unknown> = Promise.resolve()
+// an older state (a preview whose review has since posted). The chain resolves to
+// whether that holds for the latest state: it was written, or both pointers are gone.
+let snapshots: Promise<boolean> = Promise.resolve(true)
 function snapshot($: EngineInterface, run: RunState) {
   const file = latestFile(run)
-  snapshots = snapshots.then(async () => {
-    if (!file || !(await writeRecord($, file))) await dropPointer($)
-  })
+  snapshots = snapshots.then(async () => (!!file && (await writeRecord($, file))) || dropPointer($))
 }
 
-async function dropPointer($: EngineInterface) {
+// Drops both resume pointers, each on its own; true when neither is left.
+async function dropPointer($: EngineInterface): Promise<boolean> {
+  let dropped = true
   try {
     await $.state.set(resumeRef, null, { lasts: 'transcript' })
+  } catch (err) {
+    dropped = false
+    debug($, `review resume pointer not dropped: ${errorMessage(err)}`)
+  }
+  try {
     const dir = await dataFolder($)
     const session = (await $.process.hookEnv()).CLAUDE_CODE_SESSION_ID
-    if (dir && session) await $.fs.remove(`${dir}/${sessionPointerName(session)}`).catch(() => undefined)
+    if (dir && session) {
+      const path = `${dir}/${sessionPointerName(session)}`
+      await $.fs.remove(path).catch(async (err) => { if (await $.fs.exists(path).catch(() => true)) throw err })
+    }
   } catch (err) {
-    debug($, `review resume pointer not dropped: ${message(err)}`)
+    dropped = false
+    debug($, `review session resume pointer not removed: ${errorMessage(err)}`)
   }
+  return dropped
+}
+
+// A new run, its id from the clock (readPointer accepts only this shape), and its
+// resume pointer unless the start was refused.
+async function startRun($: EngineInterface, full: boolean): Promise<Step> {
+  const now = await $.clock.now()
+  const runId = 'r' + now.toString(36)
+  const step = await dispatch($, (r) => begin(r, runId, now, full))
+  if (!step.refused) void writePointer($, runId)
+  return step
 }
 
 // The resume pointer of a run that starts: kept with the conversation, and in the data
@@ -241,7 +269,7 @@ async function writePointer($: EngineInterface, runId: string) {
   if (!recordDir) return
   const pointer: ResumePointer = { v: 3, runId, recordDir }
   // Each on its own: either one is enough to resume.
-  await $.state.set(resumeRef, pointer, { lasts: 'transcript' }).catch((err) => debug($, `review resume pointer not kept: ${message(err)}`))
+  await $.state.set(resumeRef, pointer, { lasts: 'transcript' }).catch((err) => debug($, `review resume pointer not kept: ${errorMessage(err)}`))
   const session = (await $.process.hookEnv().catch(() => ({} as Record<string, string>))).CLAUDE_CODE_SESSION_ID
   if (session) await writeRecord($, { name: sessionPointerName(session), text: JSON.stringify(pointer) })
 }
@@ -280,22 +308,22 @@ async function resume($: EngineInterface) {
 // named.
 function detach($: EngineInterface, runId: string, what: string, work: () => Promise<unknown>) {
   void work().catch(async (err) => {
-    debug($, `review ${what} failed: ${message(err)}`)
-    await setRun($, (r) => (r && r.runId === runId && isWorking(r) ? { ...r, stage: 'failed', error: `The review's ${what} step failed: ${message(err)}` } : r)).catch(() => undefined)
+    debug($, `review ${what} failed: ${errorMessage(err)}`)
+    await setRun($, (r) => (r && r.runId === runId && isWorking(r) ? { ...r, stage: 'failed', error: `The review's ${what} step failed: ${errorMessage(err)}` } : r)).catch(() => undefined)
   })
 }
 
 // A spawn that throws fails its slot only; the rest of the run goes on.
 function spawnDetached($: EngineInterface, runId: string, key: string) {
   void doSpawn($, runId, key).catch(async (err) => {
-    debug($, `review spawn of ${key} failed: ${message(err)}`)
-    await dispatch($, (r, l) => spawned(r, runId, key, { deny: message(err) }, l)).catch(() => undefined)
+    debug($, `review spawn of ${key} failed: ${errorMessage(err)}`)
+    await dispatch($, (r, l) => spawned(r, runId, key, { deny: errorMessage(err) }, l)).catch(() => undefined)
   })
 }
 
 // A check that throws leaves its candidates unchecked; grouping checks them again.
 function checkDetached($: EngineInterface, runId: string, ids: string[]) {
-  void doCheck($, runId, ids).catch((err) => debug($, `review check failed: ${message(err)}`))
+  void doCheck($, runId, ids).catch((err) => debug($, `review check failed: ${errorMessage(err)}`))
 }
 
 // A utility call's model: the option when set, else the role's class. A class the engine
@@ -314,7 +342,7 @@ function utilityIo($: EngineInterface, role: 'selection' | 'grouping', fell: Fal
       } catch (err) {
         const session = await $.session.model()
         if (!session || session === req.model) throw err
-        debug($, `review ${role} model ${req.model} refused, using the session's model: ${message(err)}`)
+        debug($, `review ${role} model ${req.model} refused, using the session's model: ${errorMessage(err)}`)
         Object.assign(fell, { from: req.model, to: session })
         return io.complete({ ...req, model: session })
       }
@@ -399,7 +427,7 @@ async function doSpawn($: EngineInterface, runId: string, key: string) {
       out = id ? { agentId: id } : { deny: 'the spawn returned no agent id' }
     }
   } catch (err) {
-    out = { threw: message(err) }
+    out = { threw: errorMessage(err) }
   }
   await dispatch($, (r, l) => spawned(r, runId, key, out, l))
   // An agent can end before its id was written, so its turn.complete found no slot: look
@@ -407,7 +435,7 @@ async function doSpawn($: EngineInterface, runId: string, key: string) {
   if ('agentId' in out) {
     const id = out.agentId
     const row = (await $.agent.list().catch(() => [])).find((a) => a.id === id)
-    if (row && ['completed', 'failed', 'killed'].includes(row.status)) await dispatch($, (r, l) => agentEnded(r, id, { usage: usageOf(row) }, l))
+    if (row && ENDED.includes(row.status)) await dispatch($, (r, l) => agentEnded(r, id, { usage: usageOf(row) }, l))
   }
 }
 
@@ -452,7 +480,7 @@ async function onTick($: EngineInterface) {
 // ---- pane actions ----
 
 async function rules($: EngineInterface): Promise<string> {
-  try { return await $.fs.read($.plugin.root + DRAFTING_RULES) } catch (err) { debug($, `drafting rules not read: ${message(err)}`); return '' }
+  try { return await $.fs.read($.plugin.root + DRAFTING_RULES) } catch (err) { debug($, `drafting rules not read: ${errorMessage(err)}`); return '' }
 }
 
 // The person's style examples for a draft request; none when the store cannot be read.
@@ -464,14 +492,10 @@ async function style($: EngineInterface): Promise<string> {
 async function learn($: EngineInterface, run: RunState | null, postedBefore: string[]) {
   if (!run) return
   try {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const held = await $.store.get(STYLE_KEY, { isVersioned: true })
-      const next = learnStyle(readStyle(held.value), run, postedBefore, await $.clock.now())
-      if (!next) return
-      if ((await $.store.set(STYLE_KEY, next, { ifVersion: held.version })).isSet) return
-    }
+    const now = await $.clock.now()
+    await updateStore($, STYLE_KEY, (v) => learnStyle(readStyle(v), run, postedBefore, now))
   } catch (err) {
-    debug($, `review style examples not written: ${message(err)}`)
+    debug($, `review style examples not written: ${errorMessage(err)}`)
   }
 }
 
@@ -494,10 +518,17 @@ async function post($: EngineInterface, shown: ShownPreview | null) {
   }
   const claimed = claim.run
   // The posting state reaches the snapshot before anything is written to GitHub, so a
-  // resume can never offer this review for posting again.
-  await snapshots
-  void send($, claimed).catch((err) => debug($, `review posting not recorded: ${message(err)}`))
+  // resume can never offer this review for posting again. When it could not be saved and
+  // a resume pointer is left, nothing is sent: the run goes back to its preview.
+  if (!(await snapshots)) {
+    await setRun($, (r) => finishPosting(r, claimed, { posted: [], error: UNSAVED, log: [], finished: false }))
+    $.ui.toast(UNSAVED)
+    return
+  }
+  void send($, claimed).catch((err) => debug($, `review posting not recorded: ${errorMessage(err)}`))
 }
+
+const UNSAVED = 'Nothing was posted: the review could not be saved in the plugin data folder first, so a resume could post it again.'
 
 async function record($: EngineInterface, claimed: RunState, out: PostResult) {
   try {
@@ -505,11 +536,11 @@ async function record($: EngineInterface, claimed: RunState, out: PostResult) {
     await setRun($, (r) => (after = finishPosting(r, claimed, out)))
     void learn($, after, claimed.posted)
   } catch (err) {
-    debug($, `review posting outcome not recorded: ${message(err)}`)
+    debug($, `review posting outcome not recorded: ${errorMessage(err)}`)
     try {
       await setRun($, (r) => finishPosting(r, claimed, { ...out, finished: true, error: INTERRUPTED }))
     } catch (fallback) {
-      debug($, `review posting end not recorded: ${message(fallback)}`)
+      debug($, `review posting end not recorded: ${errorMessage(fallback)}`)
     }
   }
 }
@@ -519,7 +550,7 @@ async function send($: EngineInterface, claimed: RunState) {
   try {
     out = await postReview(makeIo($), claimed)
   } catch (err) {
-    const error = `Posting stopped unexpectedly (${message(err)}); part of the review may have posted. Check the PR before posting again.`
+    const error = `Posting stopped unexpectedly (${errorMessage(err)}); part of the review may have posted. Check the PR before posting again.`
     out = { posted: [], error, log: [error], finished: true }
   }
   try {
@@ -534,9 +565,9 @@ async function send($: EngineInterface, claimed: RunState) {
 async function cancel($: EngineInterface) {
   let out = null as ReturnType<typeof cancelRun> | null
   let stops: string[] = []
-  await setRun($, (r) => { out = cancelRun(r); stops = out.run !== r ? stopAll(r).map((e) => e.kind === 'stop' ? e.agentId : '') : []; return out.run })
+  await setRun($, (r) => { out = cancelRun(r); stops = out.run !== r ? stopAll(r).map((e) => e.agentId) : []; return out.run })
   if (out?.refused) $.ui.toast(out.refused)
-  for (const id of stops) if (id) stopAgent($, id)
+  for (const id of stops) stopAgent($, id)
 }
 
 // The reply-on-thread toggle: the plan is rebuilt from the same drafts (its anchors need
@@ -554,7 +585,7 @@ async function onThread($: EngineInterface, id: string) {
 async function press($: EngineInterface, key: string, shown: ShownPreview | null) {
   try {
     if (key === 'draft') await draft($)
-    else if (key.startsWith('onthread-')) await (toggles = toggles.then(() => onThread($, key.slice('onthread-'.length))).catch((err) => debug($, `review pane: ${key} failed: ${message(err)}`)))
+    else if (key.startsWith('onthread-')) await (toggles = toggles.then(() => onThread($, key.slice('onthread-'.length))).catch((err) => debug($, `review pane: ${key} failed: ${errorMessage(err)}`)))
     else if (key === 'post') await post($, shown)
     else if (key === 'cancel') await cancel($)
     else if (key === 'skip-challenges') await dispatch($, (r, l) => skipChallenges(r, l))
@@ -563,15 +594,12 @@ async function press($: EngineInterface, key: string, shown: ShownPreview | null
       const r = await $.ui.view({ agentId: key.slice('view-'.length) })
       if ('deny' in r && r.deny) $.ui.toast(`PR review: ${r.deny}`)
     } else if (key === 'review-everything') {
-      const now = await $.clock.now()
-      const runId = 'r' + now.toString(36)
-      const step = await dispatch($, (r) => begin(r, runId, now, true))
-      if (!step.refused) void writePointer($, runId)
+      await startRun($, true)
     } else {
       await setRun($, (r) => applyKey(r, key))
     }
   } catch (err) {
-    debug($, `review pane: ${key} failed: ${message(err)}`)
+    debug($, `review pane: ${key} failed: ${errorMessage(err)}`)
   }
 }
 
@@ -590,7 +618,7 @@ async function submit($: EngineInterface, key: string, value: string) {
       if (item) tell($, askPrompt(id, text, item))
     }
   } catch (err) {
-    debug($, `review pane: ${key} failed: ${message(err)}`)
+    debug($, `review pane: ${key} failed: ${errorMessage(err)}`)
   }
 }
 
@@ -611,7 +639,7 @@ export const register: Register = (on, rawOptions: PluginOptions) => {
       { name: 'submit_refutation', description: 'Internal to the PR review: a refuter reports its verdicts here.', inputSchema: { type: 'object', required: ['verdicts'], properties: { verdicts: { type: 'array', items: { type: 'object' } } } } },
       { name: 'git', description: `Read-only git in the PR checkout, with no shell. ${GIT_USAGE}`, inputSchema: { type: 'object', required: ['args'], properties: { args: { type: 'array', items: { type: 'string' } } } } },
     ]) {
-      await $.tool.register({ ...spec, isDeferred: false }).catch((err) => debug($, `review tool ${spec.name} not registered: ${message(err)}`))
+      await $.tool.register({ ...spec, isDeferred: false }).catch((err) => debug($, `review tool ${spec.name} not registered: ${errorMessage(err)}`))
     }
     await $.tool.register({
       name: 'set_drafts',
@@ -621,35 +649,35 @@ export const register: Register = (on, rawOptions: PluginOptions) => {
           id: { type: 'string' }, kind: { type: 'string' },
           path: { type: 'string' }, line: { type: 'integer' }, commentId: { type: 'integer' }, body: { type: 'string' },
           alsoCovers: { type: 'array', items: { type: 'string' } } } } } } },
-    }).catch((err) => debug($, `review tool set_drafts not registered: ${message(err)}`))
+    }).catch((err) => debug($, `review tool set_drafts not registered: ${errorMessage(err)}`))
     await $.tool.register({
       name: 'get_finding', isDeferred: false,
       description: 'PR review pane: read one item of the current review in full, by id: a board finding (F1), a follow-up item (P1) or a lens candidate (c1). Use it to answer the person\'s questions about the review.',
       inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    }).catch((err) => debug($, `review tool get_finding not registered: ${message(err)}`))
+    }).catch((err) => debug($, `review tool get_finding not registered: ${errorMessage(err)}`))
     // Agent types: one per lens, from its persona file, and the verifier and refuter.
     const personas: Record<string, string> = {}
     for (const l of ROSTER) {
-      try { personas[l.name] = await $.fs.read($.plugin.root + lensFile(l.name)) } catch (err) { setupProblems.push(`lens ${l.name} not loaded (${message(err)})`) }
+      try { personas[l.name] = await $.fs.read($.plugin.root + lensFile(l.name)) } catch (err) { setupProblems.push(`lens ${l.name} not loaded (${errorMessage(err)})`) }
     }
     for (const spec of agentSpecs(personas, options)) {
-      await $.agent.register(spec).catch((err) => { setupProblems.push(`agent type ${spec.name} not registered (${message(err)})`) })
+      await $.agent.register(spec).catch((err) => { setupProblems.push(`agent type ${spec.name} not registered (${errorMessage(err)})`) })
     }
     await $.command.register({ name: 'review-pr', description: 'Review the PR this checkout is at, in the review pane' })
     await $.command.register({ name: 'review-board', description: 'Open the PR review pane', immediate: true })
     try {
       await setRun($, recoverPosting)
       tickTimer?.cancel()
-      tickTimer = $.clock.every(TICK_MS, () => { void onTick($).catch((err) => debug($, `review tick failed: ${message(err)}`)) })
-    if (options.memory) void evictMemory($).catch((err) => debug($, `review memory not evicted: ${message(err)}`))
+      tickTimer = $.clock.every(TICK_MS, () => { void onTick($).catch((err) => debug($, `review tick failed: ${errorMessage(err)}`)) })
+    if (options.memory) void evictMemory($).catch((err) => debug($, `review memory not evicted: ${errorMessage(err)}`))
       const run = await getRun($)
-      if (!run) void resume($).catch((err) => debug($, `review not resumed: ${message(err)}`))
+      if (!run) void resume($).catch((err) => debug($, `review not resumed: ${errorMessage(err)}`))
       if (run?.stage === 'selecting') detach($, run.runId, 'select', () => doSelect($, run.runId))
       if (run?.stage === 'grouping') detach($, run.runId, 'group', () => doGroup($, run.runId))
       if (run?.stage === 'preparing') detach($, run.runId, 'prepare', () => doPrepare($, run.runId, !!run.fullReview))
       if (run) void onTick($).catch(() => undefined)
     } catch (err) {
-      debug($, `review run not recovered: ${message(err)}`)
+      debug($, `review run not recovered: ${errorMessage(err)}`)
     }
     return next(e)
   })
@@ -662,22 +690,19 @@ export const register: Register = (on, rawOptions: PluginOptions) => {
     if (e.reason === 'clear') void dropPointer($)
     let stops: string[] = []
     try {
-      await setRun($, (r) => { stops = stopAll(r).map((x) => (x.kind === 'stop' ? x.agentId : '')); return null })
+      await setRun($, (r) => { stops = stopAll(r).map((x) => x.agentId); return null })
     } catch (err) {
-      debug($, `review run not cleaned up: ${message(err)}`)
+      debug($, `review run not cleaned up: ${errorMessage(err)}`)
     }
-    for (const id of stops) if (id) stopAgent($, id)
+    for (const id of stops) stopAgent($, id)
     return next(e)
   })
 
   // /review-pr: the whole review runs from here, detached; no model turn is involved. The
   // answer tells the model what the pane is and which tools read and draft from it.
   on('command.run', { command: 'review-pr' }, async ($) => {
-    const now = await $.clock.now()
-    const runId = 'r' + now.toString(36)
-    const step = await dispatch($, (r) => begin(r, runId, now))
+    const step = await startRun($, false)
     if (step.refused) return { text: step.refused, isTextDisplayOnly: true as const }
-    void writePointer($, runId)
     void openPane($, false)
     return {
       text: 'Reviewing the PR this checkout is at. Progress and the board are in the review pane (/review-board opens it).',
@@ -697,13 +722,13 @@ export const register: Register = (on, rawOptions: PluginOptions) => {
       const id = e.agentId
       try {
         const run = await getRun($)
-        if (run && Object.values(run.slots).some((s) => s.agentId === id)) {
+        if (slotOf(run, id)) {
           const row = (await $.agent.list().catch(() => [])).find((a) => a.id === id)
           const ended: Ended = { usage: usageOf(row ?? (e.usage ? { id, status: '', usage: [e.usage] } : undefined)), ...(e.reason === 'error' || e.reason === 'refusal' ? { failed: `ended with ${e.reason}` } : e.reason === 'aborted' ? { failed: 'stopped' } : {}) }
           await dispatch($, (r, l) => agentEnded(r, id, ended, l))
         }
       } catch (err) {
-        debug($, `review agent end not recorded: ${message(err)}`)
+        debug($, `review agent end not recorded: ${errorMessage(err)}`)
       }
     }
     return next(e)
@@ -713,7 +738,7 @@ export const register: Register = (on, rawOptions: PluginOptions) => {
   // after session.end): the run it names is rebuilt, as at session.start.
   on('state.set', { plugin: 'pr-review-toolkit', key: 'resume' }, async ($, e, next) => {
     const out = await next(e)
-    if (next.origin.plugin !== 'pr-review-toolkit') void $.clock.sleep(50).then(() => resume($)).catch((err) => debug($, `review not resumed: ${message(err)}`))
+    if (next.origin.plugin !== 'pr-review-toolkit') void $.clock.sleep(50).then(() => resume($)).catch((err) => debug($, `review not resumed: ${errorMessage(err)}`))
     return out
   })
 
@@ -725,7 +750,7 @@ export const register: Register = (on, rawOptions: PluginOptions) => {
     if (e.text.trim() && keepsFinalText(await getRun($), e.agentId)) {
       // Redacted with room past the cut, so a credential across it is still masked.
       const text = await $.session.redact(e.text.trim().slice(0, 2 * FINAL_TEXT_MAX)).catch(() => '')
-      await setRun($, (r) => noteFinalText(r, e.agentId, text)).catch((err) => debug($, `review agent report not kept: ${message(err)}`))
+      await setRun($, (r) => noteFinalText(r, e.agentId, text)).catch((err) => debug($, `review agent report not kept: ${errorMessage(err)}`))
     }
     return { consumed: 'pr-review-toolkit reads its agents through their deposits' }
   })
@@ -756,7 +781,7 @@ export const register: Register = (on, rawOptions: PluginOptions) => {
     const run = await getRun($)
     const hit = slotOf(run, e.agentId)
     if (!run || !hit) return { result: unknownAgent(run) }
-    const v = validateRefutations(e, hit[1].groupIds ?? [])
+    const v = validateRefutations(e, hit[1].groupIds ?? [], run.checkoutPath)
     if ('errors' in v) {
       let answer = ''
       await setRun($, (r) => { const out = rejectRefutation(r, e.agentId, v.errors); answer = out.answer; return out.run })

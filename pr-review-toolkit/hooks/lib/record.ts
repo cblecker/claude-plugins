@@ -1,4 +1,6 @@
 import type { ResumePointer, RunState, Slot } from './types'
+import { isOnBoard, settleChallenges } from './types'
+import { INTERRUPTED } from './cleanup'
 
 // The run record: what one review did, written as JSON files in the plugin data folder
 // (kept across plugin updates), one file per stage the run reached. Files are flat and
@@ -68,7 +70,6 @@ export function readSaved(text: string, runId: string): RunState | null {
 }
 
 export const RESUMED_STOPPED = 'The review was interrupted when the session ended; run /review-pr again.'
-export const RESUMED_POSTING = 'Posting was interrupted; check the PR.'
 
 // The run as --resume brings it back: agents that were running are lost (they did not
 // survive the session), and the stage settles with what had landed. A run being prepared
@@ -81,9 +82,7 @@ export function restoreRun(saved: RunState, ctx: { checkoutExists: boolean; head
   const slots = Object.fromEntries(Object.entries(saved.slots).map(([k, s]) => [k, s.status === 'running' || s.status === 'starting' || s.status === 'queued' ? { ...s, status: 'lost' as const, reason: 'the session ended' } : s]))
   // On the board, a challenge that was in flight settles: its refuter is gone, and the
   // item keeps the verdict it had.
-  const groups = ['board', 'drafting', 'preview'].includes(saved.stage)
-    ? saved.groups.map((g) => (g.challenge === 'queued' || g.challenge === 'running' ? { ...g, challenge: g.refutation ? 'done' as const : 'failed' as const } : g))
-    : saved.groups
+  const groups = isOnBoard(saved) ? settleChallenges(saved.groups) : saved.groups
   const { readOnly: _stale, ...base } = saved
   let run: RunState = { ...base, slots, groups }
   let regroup = false
@@ -104,7 +103,7 @@ export function restoreRun(saved: RunState, ctx: { checkoutExists: boolean; head
       run = { ...run, stage: run.plan ? 'preview' : 'board', drafts: run.plan ? run.drafts : [] }
       break
     case 'posting':
-      run = { ...run, stage: 'done', error: RESUMED_POSTING }
+      run = { ...run, stage: 'done', error: INTERRUPTED }
       break
     default:
       break

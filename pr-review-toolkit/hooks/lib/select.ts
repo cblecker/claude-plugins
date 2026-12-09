@@ -1,7 +1,6 @@
 import type { Io } from './io'
 import { ROSTER, LENS_NAMES, lensEffort } from './roster'
 import type { Effort } from './roster'
-import { parseModelJson } from './json'
 import { SELECTION_SCHEMA } from './schemas'
 import { structuredCall } from './structured'
 
@@ -18,11 +17,10 @@ function count(v: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null
 }
 
-// Read a lens selection out of the model's reply (text or parsed JSON): known lenses
+// Read a lens selection out of the model's parsed reply: known lenses
 // only, each once, code-reviewer always present and first. Null when the reply is not an
 // object with a `lenses` array holding at least one known lens.
-export function parseSelection(reply: unknown): Selection | null {
-  const j = typeof reply === 'string' ? parseModelJson(reply) : reply
+export function parseSelection(j: unknown): Selection | null {
   if (!isRecord(j) || !Array.isArray(j.lenses)) return null
   const seen = new Set<string>()
   const lenses: LensPick[] = []
@@ -32,7 +30,7 @@ export function parseSelection(reply: unknown): Selection | null {
     lenses.push({ name: l.name, effort: lensEffort(l.name), rationale: String(l.rationale || '') })
   }
   if (!lenses.length) return null
-  if (!seen.has('code-reviewer')) lenses.unshift({ name: 'code-reviewer', effort: 'high', rationale: 'General correctness always runs.' })
+  if (!seen.has('code-reviewer')) lenses.unshift({ name: 'code-reviewer', effort: lensEffort('code-reviewer'), rationale: 'General correctness always runs.' })
   else lenses.sort((a, b) => (a.name === 'code-reviewer' ? -1 : b.name === 'code-reviewer' ? 1 : 0))
   const s = j.shape
   const fileCount = isRecord(s) ? count(s.fileCount) : null

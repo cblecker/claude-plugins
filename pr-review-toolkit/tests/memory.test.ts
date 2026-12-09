@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { dismissedUnchanged, MEMORY_MAX_FINDINGS, memoryKey, quotePrefix, readMemory, rememberRun, staleKeys } from '../hooks/lib/memory'
+import { dismissedUnchanged, MEMORY_CLAIM_MAX, MEMORY_MAX_FINDINGS, MEMORY_TITLE_MAX, memoryKey, quotePrefix, readMemory, rememberRun, staleKeys } from '../hooks/lib/memory'
 import { buildBoard } from '../hooks/lib/board'
 import type { PriorFinding, RunState } from '../hooks/lib/types'
 import { candidate, finding, runOf } from './fixtures'
@@ -51,6 +51,13 @@ test('the run is remembered: a matched finding updates its entry, a new one is a
     ['m3', 'two', 'refuted', 'refuted'],
   ])
   expect(mem.findings[0]).toMatchObject({ path: 'a.go', line: 3, quotePrefix: 'code for one', headSha: run.pr.headSha, runId: 'r1', groupId: 'F1' })
+})
+
+test('a finding\'s title and claim are stored capped', () => {
+  const run = boardRun()
+  const long = { ...run, groups: run.groups.map((g) => ({ ...g, title: 't'.repeat(5000), claim: 'c'.repeat(50000) })) }
+  const [f] = rememberRun(null, long, 1).findings
+  expect([f!.title.length, f!.claim.length]).toEqual([MEMORY_TITLE_MAX, MEMORY_CLAIM_MAX])
 })
 
 test('a later write of the same run updates the entries it wrote, never adds them again', () => {

@@ -46,6 +46,16 @@ test('a rejected deposit names what to fix and can be sent again', () => {
   expect(applyFindings(run, 'ag1', { findings: [good] }).answer).toBe(ACCEPTED)
 })
 
+test('a path is taken relative to the checkout root; one outside it is refused', () => {
+  const out = applyFindings(run, 'ag1', { findings: ['/w/a.go', './a.go'].map((path) => ({ ...good, path })) })
+  expect(Object.values(out.run!.candidates).map((c) => c.path)).toEqual(['a.go', 'a.go'])
+  const bad = applyFindings(run, 'ag1', { findings: ['/other/a.go', '~/a.go', 'src/../../a.go'].map((path) => ({ ...good, path })) })
+  for (const n of [0, 1, 2]) expect(bad.answer).toContain(`findings[${n}].path must be relative to the checkout root (/w), e.g. src/a.go`)
+  const cq = (path: string) => validateRefutations({ verdicts: [verdict('F1', { counterQuote: { path, line: 2, quote: 'guard(x)' } })] }, ['F1'], '/w')
+  expect(cq('/w/./b.go')).toMatchObject({ entries: [{ counterQuote: { path: 'b.go' } }] })
+  expect(cq('/etc/passwd')).toEqual({ errors: ['verdicts[0].counterQuote.path must be relative to the checkout root (/w), e.g. src/a.go'] })
+})
+
 test('deposits are bound to the slot of the agent that makes them', () => {
   expect(applyFindings(run, 'stranger', { findings: [] })).toEqual({ answer: UNKNOWN_AGENT, run, added: [] })
   expect(applyFindings(run, undefined, { findings: [] }).answer).toBe(UNKNOWN_AGENT)

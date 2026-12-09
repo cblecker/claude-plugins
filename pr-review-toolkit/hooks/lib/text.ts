@@ -5,10 +5,13 @@
 // stored through it (drafting.ts cleanDrafts), so the preview and the post are the same
 // text. Idempotent: what one pass leaves holds no \r, control or bidi character.
 const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g
-const BIDI = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
+const BIDI = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
 export function clean(value: unknown): string {
   return String(value ?? '').replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(CONTROL, ' ').replace(BIDI, '')
 }
+
+// An error as text, whatever was thrown.
+export const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 // A string cut to at most `max` UTF-16 units, never between the halves of a surrogate pair.
 export function cutAt(text: string, max: number): string {

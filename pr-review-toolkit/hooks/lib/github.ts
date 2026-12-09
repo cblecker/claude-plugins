@@ -1,5 +1,6 @@
 import type { Io } from './io'
 import type { PrMeta, Review, ReviewState, Thread } from './types'
+import { errorMessage, stripHtmlComments } from './text'
 
 export type PrRef = { owner: string; repo: string; number: number }
 export type PrEnvironment = { head: string; branch: string; origin: string; mergeConfig: string }
@@ -10,7 +11,6 @@ export type PrEnvironment = { head: string; branch: string; origin: string; merg
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined)
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 // github.com as the whole host, in scp style (git@github.com:o/r.git) or URL style
 // (https://, ssh://, with optional userinfo and port). Null for any other host.
@@ -49,7 +49,7 @@ export async function mcpJson(io: Io, tool: string, args: Record<string, unknown
   return JSON.parse(String(text || 'null'))
 }
 
-// Find the PR this checkout belongs to (SKILL.md, Resolve The PR): the branch's
+// Find the PR this checkout belongs to: the branch's
 // merge key, then an exact head filter, then a scan of open PRs by head SHA, and the
 // first route that yields a candidate wins. Resolution only has to produce the right
 // candidate, not prove it: the head filter's PRs are candidates whatever their SHA
@@ -87,7 +87,7 @@ export async function resolvePr(io: Io, env: PrEnvironment): Promise<PrRef | { e
       if (list.length < 100) { scanCapped = false; break }
     }
   } catch (e) {
-    return { error: `Could not list open PRs in ${or.owner}/${or.repo}: ${message(e)}` }
+    return { error: `Could not list open PRs in ${or.owner}/${or.repo}: ${errorMessage(e)}` }
   }
   if (candidates.length > 1) return { error: several }
   if (candidates.length === 0) {
@@ -105,7 +105,7 @@ export async function fetchPr(io: Io, ref: PrRef): Promise<PrMeta> {
   if (!p || typeof p !== 'object') throw new Error(`pull_request_read get returned no pull request for ${ref.owner}/${ref.repo}#${ref.number}`)
   return {
     owner: ref.owner, repo: ref.repo, number: ref.number,
-    title: str(p.title), body: str(p.body).replace(/<!--[\s\S]*?-->/g, ''),
+    title: str(p.title), body: stripHtmlComments(str(p.body)),
     author: str(p.user?.login), state: str(p.state), baseRef: str(p.base?.ref), headSha: str(p.head?.sha),
     mergeableState: typeof p.mergeable_state === 'string' ? p.mergeable_state : undefined,
     baseRepo: str(p.base?.repo?.full_name) || undefined,
@@ -150,7 +150,7 @@ export function toThread(raw: any): Thread | null {
 // tool error, unparsable result, a page without `review_threads`, or a thread
 // that carries fewer comments than its `total_count` is a failed read; a PR with
 // zero threads is a successful one. A failed read keeps the threads of the pages
-// already read (R19: dropping them would hide real overlap).
+// already read: dropping them would hide real overlap.
 export async function collectThreads(io: Io, ref: PrRef): Promise<{ threads: Thread[]; failed: boolean }> {
   const threads: Thread[] = []
   try {

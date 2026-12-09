@@ -5,23 +5,26 @@ import type { Delta, FollowUpContext, Review, ReviewSummary, Thread } from './ty
 export const SHA_RE = /^[0-9a-f]{7,40}$/
 
 // Follow-up detection: the reviewer's own threads and submitted reviews,
-// recognised by login. Without a login every run is a first review. A port of
-// the pre-3.0 review-pr workflow's follow-up detection; logins compare
-// exactly, as there: a human reviewer's thread and review authors are the same
+// recognised by login. Without a login every run is a first review. Logins
+// compare exactly: a human reviewer's thread and review authors are the same
 // string, and an account that differs in case or by a `[bot]` suffix is a
 // different account.
 // Returns null when this is a first review; the caller adds the delta.
 // preferCommit is the head the person last acted on (from memory), used to pick
 // among bodyless reviews when nothing more substantive exists.
-export function detectFollowUp(threads: Thread[], reviews: Review[], login: string, prAuthor: string, preferCommit?: string): Omit<FollowUpContext, 'delta'> | null {
-  // On the reviewer's own PR their threads and comments are author notes, not
-  // a review of the code, so follow-up detection is skipped.
-  const followUpLogin = login !== '' && login.toLowerCase() !== String(prAuthor || '').toLowerCase() ? login : ''
-  if (!followUpLogin) return null
+// The login whose threads and reviews make a follow-up, or '' when there is none. On
+// the reviewer's own PR their threads and comments are author notes, not a review of the
+// code, so there is no follow-up.
+export const followUpLogin = (login: string, prAuthor: string): string =>
+  login !== '' && login.toLowerCase() !== String(prAuthor || '').toLowerCase() ? login : ''
 
-  const myThreads = threads.filter((thread) => thread && thread.author === followUpLogin)
+export function detectFollowUp(threads: Thread[], reviews: Review[], login: string, prAuthor: string, preferCommit?: string): Omit<FollowUpContext, 'delta'> | null {
+  const reviewer = followUpLogin(login, prAuthor)
+  if (!reviewer) return null
+
+  const myThreads = threads.filter((thread) => thread && thread.author === reviewer)
   const myReviews = reviews
-    .filter((review) => review && review.author === followUpLogin && review.state !== 'PENDING')
+    .filter((review) => review && review.author === reviewer && review.state !== 'PENDING')
     // ISO-8601 timestamps order lexically; latest first.
     .sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')))
   // A standalone thread reply creates its own COMMENTED review with an empty

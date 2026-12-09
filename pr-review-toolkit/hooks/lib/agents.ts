@@ -49,7 +49,7 @@ Return only high-signal candidate findings that a human reviewer should see. Use
 
 When you are done, call ${TOOL.findings} once with {"findings": [...], "positiveObservations": [...]}. Each finding:
 
-- path and line: the file and the line at the PR head (this checkout) where the problem is. For a problem with the PR as a whole, path is "PR" and there is no line.
+- path and line: the file, relative to the checkout root (src/a.go), and the line at the PR head (this checkout) where the problem is. For a problem with the PR as a whole, path is "PR" and there is no line.
 - quote: with a line, the exact line or lines at path:line that show the problem, copied from the file. Code checks it against the file, so copy, do not paraphrase.
 - severity: critical (breaks correctness, security or data in a way that must block the merge), important (a real defect or risk worth fixing in this PR), or suggestion (an improvement).
 - title, claim: what is wrong, in one or two sentences.
@@ -73,7 +73,7 @@ When done, call ${TOOL.refutation} once with {"verdicts": [...]}, one entry per 
 
 - id: the finding's id as given. A finding several reviewers raised lists each one's location under members: the verdict covers all of them.
 - verdict: refuted (it is wrong: the scenario cannot happen, or it is handled), narrowed (real, but only in a smaller case than claimed), survived (your attempt to disprove it failed), or unverifiable (you could not settle it).
-- counterQuote: {"path", "line", "quote"}, the exact code that disproves it, copied from the file; code checks it against the file, so copy, do not paraphrase. A refutation counts only with a counter-quote found in the code: without one (a disproof by absence, say: no caller does this), it is recorded as contested, so say what you searched in the reasoning. Do not quote the finding's own code back.
+- counterQuote: {"path", "line", "quote"}, the exact code that disproves it (path relative to the checkout root), copied from the file; code checks it against the file, so copy, do not paraphrase. A refutation counts only with a counter-quote found in the code: without one (a disproof by absence, say: no caller does this), it is recorded as contested, so say what you searched in the reasoning. Do not quote the finding's own code back.
 - reasoning: what you checked and what you found, in two to four sentences.
 - tightenedClaim: for narrowed, the claim restated to what is actually true.
 - severity: your own rating, critical, important or suggestion. A higher rating than the finder's is taken as is; a lower one counts only with a counter-quote.

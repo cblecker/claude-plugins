@@ -210,7 +210,7 @@ test('collectThreads fails on a tool error, a throw, unparsable text, or the wro
   for (const mcp of cases) expect(await collectThreads(ioWith({ mcp }), ref)).toEqual({ threads: [], failed: true })
 })
 
-test('collectThreads fails when a later page breaks, keeping the pages already read (R19)', async () => {
+test('collectThreads fails when a later page breaks, keeping the pages already read', async () => {
   const later: Array<() => Promise<McpResult>> = [
     async () => ({ isError: true, content: [{ type: 'text', text: 'boom' }] }),
     async () => { throw new Error('boom') },

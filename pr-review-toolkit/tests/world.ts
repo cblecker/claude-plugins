@@ -71,8 +71,8 @@ export type World = {
 // still in flight until the test lets it go); `holdModel`: the same for every model call
 // made while its `current` is set (a synthesis that is still being built); `calls` counts
 // the model calls made. `model` answers a call by its prompt and model; a throw is the engine
-// refusing to send it.
-export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string, model: string) => string | null } = {}): World {
+// refusing to send it. `readOnly.current` refuses every write and removal in the data folder.
+export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string, model: string) => string | null; readOnly?: { current: boolean } } = {}): World {
   const w: World = {
     opened: [], writes: [], prompts: [], logged: [], toasts: [], notified: [], renamed: [], models: [], spawns: [], ended: {}, stopped: [], types: [], viewed: [], files: {},
     agent: (tail) => { const s = w.spawns.filter((x) => x.name.endsWith('-' + tail)).at(-1); if (!s) throw new Error('no agent ' + tail); return s.agentId },
@@ -113,7 +113,8 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
   on('agent.list', async () => ({ value: w.spawns.map((s) => ({ id: s.agentId, name: s.name, type: s.subagentType, status: (w.ended[s.agentId] ?? 'running') as AgentStatus, description: '', kind: 'local_agent' as const, taskStatus: 'running' as const, label: '', startTime: 0, cwd: '/w', tokenCount: 0, tokenSamples: [], hasRow: false, usage: [{ ...usage, input_tokens: 100, output_tokens: 10, model: 'claude-test' }], cost: { usd: 0.01 } })) }))
   on('tool.call', { tool: 'TaskStop' }, async (_$, e) => { const id = String((e as { task_id?: unknown }).task_id); w.stopped.push(id); w.ended[id] = 'killed'; return { result: { message: 'stopped' } } })
   // Files: what the plugin wrote (the data folder) reads back; anything else is a persona or the rules.
-  on('fs.write', async (_$, e) => { w.files[String(e.path)] = String(e.text); return { value: undefined } })
+  const refused = (path: unknown) => { if (opts.readOnly?.current && String(path).startsWith('/data/')) throw new Error('EROFS: ' + String(path)) }
+  on('fs.write', async (_$, e) => { refused(e.path); w.files[String(e.path)] = String(e.text); return { value: undefined } })
   on('fs.read', async (_$, e) => {
     const p = String(e.path)
     if (p in w.files) return { value: w.files[p]! }
@@ -121,7 +122,7 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
     return { value: p.endsWith('drafting.md') ? 'DRAFTING RULES' : 'PERSONA ' + p.split('/').pop() }
   })
   on('fs.exists', async (_$, e) => ({ value: String(e.path) === '/w' || String(e.path) in w.files }))
-  on('fs.remove', async (_$, e) => { delete w.files[String(e.path)]; return { value: undefined } })
+  on('fs.remove', async (_$, e) => { refused(e.path); delete w.files[String(e.path)]; return { value: undefined } })
   on('process.hookEnv', async () => ({ value: { CLAUDE_PLUGIN_DATA: '/data', CLAUDE_CODE_SESSION_ID: 's1' } }))
   on('tool.register', async (_$, e) => ({ value: { tool: 'mcp__pr-review-toolkit__' + e.name } }))
   on('command.register', async (_$, e) => ({ value: { command: e.name } }))

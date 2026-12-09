@@ -127,7 +127,7 @@ test('prepares the whole run: PR, pinned range, lenses, summary, empty review st
   expect(w.tools.find((t) => t.key === 'pull_request_read:get_reviews')!.args.owner).toBe('o')
 })
 
-// ---- R1: a run in flight is never replaced ----
+// ---- a run in flight is never replaced ----
 
 test('refuses while a run is being made, without touching git or GitHub', async () => {
   const w = world()
@@ -186,7 +186,7 @@ test('a PR that is not open stops', async () => {
   expect(await failure(world({ mcp: { 'pull_request_read:get': prJson({ state: 'closed' }) } }))).toMatch(/o\/r#1 is closed/)
 })
 
-test('an origin that is not the PR\'s base repository stops (R18), compared without case', async () => {
+test('an origin that is not the PR\'s base repository stops, compared without case', async () => {
   const e = await failure(world({ mcp: { 'pull_request_read:get': prJson({ base: { ref: 'main', repo: { full_name: 'upstream/r' } } }) } }))
   expect(e).toMatch(/upstream\/r/)
   expect(e).toMatch(/o\/r/)
@@ -241,7 +241,7 @@ test('threads that could not be read at all are flagged and warned', async () =>
   expect(run.warnings).toEqual([THREADS_FAILED])
 })
 
-test('a partial thread read keeps the threads it got and warns (R19)', async () => {
+test('a partial thread read keeps the threads it got and warns', async () => {
   const page = {
     review_threads: [{ id: 'T1', is_resolved: false, is_outdated: false, total_count: 3,
       comments: [{ body: 'b', path: 'a.go', line: 3, author: 'x', html_url: 'https://github.com/o/r/pull/1#discussion_r5' }] }],
@@ -260,7 +260,7 @@ test('reviews that could not be read at all are flagged and warned', async () =>
   expect(run.warnings).toEqual([REVIEWS_FAILED])
 })
 
-test('a partial reviews read keeps the reviews it got and warns (R19)', async () => {
+test('a partial reviews read keeps the reviews it got and warns', async () => {
   // Every page is full, so the read stops at its page cap.
   const fullPage = () => Array.from({ length: 100 }, (_, i) => ({
     id: i, state: 'COMMENTED', body: '', user: { login: i === 0 ? 'me' : 'other' }, commit_id: OLD, submitted_at: '2026-01-01T00:00:00Z',

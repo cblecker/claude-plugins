@@ -51,7 +51,8 @@ update and runs the effects after it. Every reducer leaves the run unchanged
 when its event no longer applies (another run, a stage that moved on), so a late
 answer from detached work changes nothing. Each step is driven by an event (the
 command, an agent's `turn.complete`, a 30-second tick, a press), never by one
-long hook, since a hook has 10 seconds of its own time.
+long hook, since a hook has 10 seconds of its own time (40 in a build that runs
+mods without a JIT).
 
 `$` cannot be passed to an imported function, and a state atom must be declared
 in the file whose hooks use it, so the whole mod is one hooks file over a pure
@@ -130,11 +131,14 @@ and cannot be compared across lenses. A finding carries what can be checked
 instead: the code at its location (`quote`), the situation in which it bites
 (`failureScenario`), and what would make it not a problem (`wrongIf`).
 
-Code checks the quote against the file at the head (`git show`, since the tree
-can be dirty): found at the line, found within five lines or once in the file
-(the line is corrected), or missing (the finding is unanchored and is not
-challenged). A line outside the diff's hunks is tagged, since it cannot carry a
-line comment and its refuter is asked whether the PR introduced it.
+Paths in deposits are taken relative to the checkout root: a leading `./` or
+checkout root is dropped, and a path still absolute, under `~` or climbing with
+`..` is refused with the fix. Code checks the quote against the file at the head
+(`git show`, since the tree can be dirty): found at the line, found within five
+lines or once in the file (the line is corrected), or missing (the finding is
+unanchored and is not challenged). A line outside the diff's hunks is tagged,
+since it cannot carry a line comment and its refuter is asked whether the PR
+introduced it.
 
 Refuters get each critical and important finding's location, quote, claim,
 failure scenario and `wrongIf`, not the finder's argument or fix. Critical
@@ -178,14 +182,14 @@ on code unchanged since your review route to Other.
 
 ## Persistence
 
-| What             | Where                                                                           | Why there                                                                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The live run     | `$.state`, session                                                              | What the pane draws; survives a hot reload                                                                                                                        |
-| Its latest state | the plugin data folder, after every change                                      | What `--resume` rebuilds from                                                                                                                                     |
-| Resume pointer   | `$.state` kept with the transcript, and a session-keyed file in the data folder | A kept value is capped at 100,000 characters, so it names the run instead of holding it; the file covers a resume where the kept value does not come back         |
-| Run record       | the data folder, one file per stage reached                                     | Run timings, per-agent cost, and inputs for later tuning                                                                                                          |
-| Per-PR memory    | `$.store`, one key per PR                                                       | Shared by sessions; compact entries, evicted after 90 days, since the store is capped at 4 MiB in all                                                             |
-| Style examples   | `$.store`, one key                                                              | The last ten first-draft → posted pairs that differ, each with the Reword instructions behind it and at most three from one post; five go with each draft request |
+| What             | Where                                                                           | Why there                                                                                                                                                                    |
+| ---------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The live run     | `$.state`, session                                                              | What the pane draws; survives a hot reload                                                                                                                                   |
+| Its latest state | the plugin data folder, after every change                                      | What `--resume` rebuilds from                                                                                                                                                |
+| Resume pointer   | `$.state` kept with the transcript, and a session-keyed file in the data folder | A kept value is capped at 100,000 characters, so it names the run instead of holding it; the file covers a resume where the kept value does not come back                    |
+| Run record       | the data folder, one file per stage reached                                     | Run timings, per-agent cost, and inputs for later tuning                                                                                                                     |
+| Per-PR memory    | `$.store`, one key per PR                                                       | Shared by sessions; compact entries, evicted after 90 days, since the store is capped at 4 MiB in all                                                                        |
+| Style examples   | `$.store`, one key                                                              | The last ten first-draft → posted pairs that differ, each with the last three Reword instructions behind it and at most three from one post; five go with each draft request |
 
 The run's inputs (threads, reviews, manifests, follow-up context, earlier
 findings) live in the one run value rather than a separate one: every pure
@@ -199,7 +203,9 @@ rewording), and a run found mid-post ends as interrupted. A checkout that is
 gone or has moved makes the board read-only. The pointer is accepted only for
 the plugin's own data folder (the transcript is editable), and a state that
 cannot be saved drops the pointer, so a resume never brings back an older state:
-the posting state is saved before the first GitHub write.
+the posting state is saved before the first GitHub write, and when it was
+neither saved nor its pointers dropped, nothing is sent and the run returns to
+its preview.
 
 ## The preview is the plan that posts
 

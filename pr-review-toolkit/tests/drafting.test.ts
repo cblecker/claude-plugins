@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { acceptDrafts, cleanDrafts, draftPrompt, draftsRejection, validateDrafts } from '../hooks/lib/drafting'
-import { learnStyle, readStyle, rewrites, STYLE_KEEP, STYLE_PER_POST, styleBlock } from '../hooks/lib/style'
+import { ASKED_KEEP, learnStyle, readStyle, rewrites, STYLE_KEEP, STYLE_PER_POST, styleBlock } from '../hooks/lib/style'
 import type { PostingPlan } from '../hooks/lib/types'
 
 const RULES = 'Drafting rules: sound like the user.'
@@ -284,6 +284,10 @@ test('style examples keep the Reword instructions, at most STYLE_PER_POST from o
   const read = readStyle({ v: 1, examples: [{ before: 'b', asked: [1], after: 'a', at: 1 }] })
   expect(read.examples).toEqual([{ before: 'b', after: 'a', at: 1 }])
   expect(JSON.parse(styleBlock(read).split('\n')[2]!)).toEqual([{ firstDraft: 'b', posted: 'a' }])
+  // Only the latest Reword instructions are kept, and a stored longer list is cut on read.
+  const many = ['1', '2', '3', '4', '5']
+  expect(learnStyle({ v: 1, examples: [] }, { firstDrafts, drafts, posted: ids, rewords: many }, [], 7)!.examples[0]!.asked).toEqual(many.slice(-ASKED_KEEP))
+  expect(readStyle({ v: 1, examples: [{ before: 'b', asked: many, after: 'a', at: 1 }] }).examples[0]!.asked).toEqual(many.slice(-ASKED_KEEP))
 })
 
 test('the draft request carries the rules, then the style examples, then the items', () => {

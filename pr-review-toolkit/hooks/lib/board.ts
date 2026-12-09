@@ -86,6 +86,8 @@ function followUpItemForThread(followUp: FollowUpBoard | null, threadId: string 
 export type BoardContext = {
   // Memory: groups whose earlier dismissal still stands (the code there is unchanged).
   dismissedUnchanged?: (group: Group) => boolean
+  // The run's follow-up board, whose items an overlap with your own thread points to.
+  followUp?: FollowUpBoard | null
 }
 
 // One group's board item and the section the rubric gives it. The lead member's fields
@@ -127,8 +129,7 @@ export function routeGroup(run: RunState, group: Group, context: BoardContext = 
     const { threadId, ...rest } = overlap
     item.existingReviewOverlap = rest
     // A finding that overlaps one of the reviewer's own threads follows up on it.
-    const followUp = run.followUp ? followUpBoard(run.followUp, run.verdicts, false) : null
-    const p = followUpItemForThread(followUp, threadId)
+    const p = followUpItemForThread(context.followUp ?? null, threadId)
     if (p) item.followUpItemId = p.id
   }
   return { item, section: r.section }
@@ -153,19 +154,19 @@ function reviewWarnings(run: RunState, failedReviewers: string[], reviewerIsAuth
 // The board for a run whose groups have settled: every group routed by the rubric, then
 // the person's earlier dismissals in this run applied.
 export function buildBoard(run: RunState, positives: string[], context: BoardContext = {}): Board {
+  const verifierFailed = Object.values(run.slots).some((s) => s.role === 'verifier' && !s.deposited)
+  const followUp = run.followUp ? followUpBoard(run.followUp, run.verdicts, verifierFailed) : null
   const sections: Record<BoardSection, BoardItem[]> = { recommendedToPost: [], discussionOnly: [], alreadyCovered: [], discarded: [] }
   for (const group of run.groups) {
-    const routed = routeGroup(run, group, context)
+    const routed = routeGroup(run, group, { ...context, followUp })
     if (!routed) continue
     if (run.dismissed.includes(group.id)) sections.discarded.push({ ...routed.item, routingNote: DISMISSED })
     else sections[routed.section].push(routed.item)
   }
   for (const s of BOARD_SECTIONS) sections[s].sort(compareItems)
   const failedReviewers = Object.values(run.slots).filter((s) => s.role === 'finder' && !s.deposited).map((s) => s.lens ?? 'a lens')
-  const verifierFailed = Object.values(run.slots).some((s) => s.role === 'verifier' && !s.deposited)
   const login = run.reviewerLogin || ''
   const reviewerIsAuthor = login !== '' && login.toLowerCase() === String(run.pr.author || '').toLowerCase()
-  const followUp = run.followUp ? followUpBoard(run.followUp, run.verdicts, verifierFailed) : null
   const lensSelection: LensSelection = { source: run.lensSource, rationales: Object.fromEntries(run.lenses.filter((l) => l.rationale).map((l) => [l.name, l.rationale])) }
   return {
     ...sections,
@@ -183,8 +184,8 @@ export function buildBoard(run: RunState, positives: string[], context: BoardCon
   }
 }
 
-// The follow-up items, one per earlier ask: a port of the workflow's
-// applyFollowUpVerdict without the delta (the run carries it). Thread items
+// The follow-up items, one per earlier ask, without the delta (the run carries
+// it). Thread items
 // follow the reviewer's threads in order, so their P ids are stable whatever
 // the verifier returned, and thread identity and state come from the
 // collector record; only the verdict comes from the verifier. Summary asks
@@ -255,9 +256,11 @@ export function findItem(b: Board, id: string): { section: BoardSection; index: 
 
 export const DISMISSED = 'Dismissed by you.'
 
+const copySections = (b: Board): Board => ({ ...b, recommendedToPost: [...b.recommendedToPost], discussionOnly: [...b.discussionOnly], alreadyCovered: [...b.alreadyCovered], discarded: [...b.discarded] })
+
 function move(b: Board, id: string, to: BoardSection, note?: string): Board {
   const at = findItem(b, id); if (!at || at.section === to) return b
-  const next: Board = { ...b, recommendedToPost: [...b.recommendedToPost], discussionOnly: [...b.discussionOnly], alreadyCovered: [...b.alreadyCovered], discarded: [...b.discarded] }
+  const next = copySections(b)
   const [item] = next[at.section].splice(at.index, 1)
   if (!item) return b
   // A routing note explains why a finding is not recommended, so none goes into Recommended.
@@ -277,7 +280,7 @@ export const restore = (b: Board, id: string): Board => move(b, id, 'discussionO
 // rubric puts it now, its new verdict and flags with it.
 export function replaceItem(b: Board, item: BoardItem, section: BoardSection): Board {
   const at = findItem(b, item.id)
-  const next: Board = { ...b, recommendedToPost: [...b.recommendedToPost], discussionOnly: [...b.discussionOnly], alreadyCovered: [...b.alreadyCovered], discarded: [...b.discarded] }
+  const next = copySections(b)
   if (at) next[at.section].splice(at.index, 1)
   next[section].push(item)
   next[section].sort(compareItems)
