@@ -28,7 +28,7 @@ export type TextStyle = { bold?: true; dimColor?: true; italic?: true; color?: T
 // One run of a Line, in its own style; with href, a link (one the mod built, never review text).
 export type Span = { text: string; bold?: true; dimColor?: true; color?: Tone; href?: string }
 export type ViewNode =
-  | { type: 'Box'; props: { flexDirection: 'row' | 'column'; gap?: number; paddingLeft?: number; marginTop?: number; flexWrap?: 'wrap'; width?: number; flexShrink?: number }; children: ViewNode[] }
+  | { type: 'Box'; props: { flexDirection: 'row' | 'column'; gap?: number; paddingLeft?: number; marginTop?: number; flexWrap?: 'wrap'; width?: number; flexShrink?: number; overflowY?: 'scroll' }; children: ViewNode[] }
   | { type: 'Text'; props: TextStyle; text: string }
   // One Text of several styles: its spans are all it holds.
   | { type: 'Line'; props: Flow; spans: Span[] }
@@ -68,6 +68,8 @@ const column = (children: (ViewNode | null)[], props: Partial<Extract<ViewNode, 
   ({ type: 'Box', props: { flexDirection: 'column', ...props }, children: children.filter((c): c is ViewNode => c !== null) })
 const row = (children: (ViewNode | null)[], props: Partial<Extract<ViewNode, { type: 'Box' }>['props']> = {}): ViewNode =>
   ({ type: 'Box', props: { flexDirection: 'row', gap: 1, ...props }, children: children.filter((c): c is ViewNode => c !== null) })
+// The one part of a view that scrolls in the terminal pane; what is above it stays put.
+const scrolling = (children: (ViewNode | null)[]): ViewNode => column(children, { overflowY: 'scroll' })
 const text = (value: string, style: TextStyle = {}): ViewNode => ({ type: 'Text', props: style, text: clean(value) })
 const dim = (value: string, flow: Flow = {}): ViewNode => text(value, { dimColor: true, ...flow })
 const faint = { dimColor: true } as const
@@ -595,38 +597,40 @@ function boardView(run: RunState, opts: Required<ViewOptions>): ViewNode {
       cancelButton(),
     ], { flexWrap: 'wrap', gap: 2 }),
     opts.focused ? null : dim('Focus the pane (ctrl+x tab) to use its keys.'),
-    mergeConflict(run),
-    ...board.reviewMeta.warnings.map(warn),
-    caveat ? warn(caveat) : null,
-    delta ? row([line([joint(`Reviewed ${delta.files.length} of ${delta.totalFiles} changed files, since `), shaSpan(run, delta.from), joint('.')], ''), deliberate('review-everything', 'Review everything')], { gap: 2, flexWrap: 'wrap' }) : null,
-    followUpSection(run, board, opts.columns),
-    column([
-      rule(`Recommended to post (${board.recommendedToPost.length})`, opts.columns),
-      board.recommendedToPost.length ? null : dim(`Nothing is recommended. Promote a finding below${ownPr(run) ? '' : ', or approve without comments'}.`),
-      ...board.recommendedToPost.map((item) => findingItem(run, item, 'recommended')),
-    ], { marginTop: 1 }),
-    board.discussionOnly.length ? column([
-      rule(`Other findings (${board.discussionOnly.length})`, opts.columns),
-      dim('Promote a finding to recommend it. ▸ opens an item: its details, its other controls, and a question for Claude.'),
-      ...board.discussionOnly.map((item) => findingItem(run, item, 'other')),
-    ], { marginTop: 1 }) : null,
-    notPosting ? column([
-      rule(`Not posting (${notPosting})`, opts.columns),
-      ...board.alreadyCovered.map((item) => findingItem(run, item, 'notPosting', true)),
-      ...board.discarded.map((item) => findingItem(run, item, 'notPosting')),
-    ], { marginTop: 1 }) : null,
-    board.positiveObservations.length ? column([
-      rule(`Positive observations (${board.positiveObservations.length})`, opts.columns),
-      ...board.positiveObservations.map((p) => text('• ' + oneLine(p))),
-    ], { marginTop: 1 }) : null,
-    column([
-      rule('About this run', opts.columns),
-      dim(shapeLine(board)),
-      lenses ? dim(`Lenses: ${lenses}.`) : null,
-      ...mergeNotes(run),
-      hasSlots ? footer(run, opts.now) : null,
-      ...(hasSlots ? agentRows(run, opts.columns) : []),
-    ], { marginTop: 1 }),
+    scrolling([
+      mergeConflict(run),
+      ...board.reviewMeta.warnings.map(warn),
+      caveat ? warn(caveat) : null,
+      delta ? row([line([joint(`Reviewed ${delta.files.length} of ${delta.totalFiles} changed files, since `), shaSpan(run, delta.from), joint('.')], ''), deliberate('review-everything', 'Review everything')], { gap: 2, flexWrap: 'wrap' }) : null,
+      followUpSection(run, board, opts.columns),
+      column([
+        rule(`Recommended to post (${board.recommendedToPost.length})`, opts.columns),
+        board.recommendedToPost.length ? null : dim(`Nothing is recommended. Promote a finding below${ownPr(run) ? '' : ', or approve without comments'}.`),
+        ...board.recommendedToPost.map((item) => findingItem(run, item, 'recommended')),
+      ], { marginTop: 1 }),
+      board.discussionOnly.length ? column([
+        rule(`Other findings (${board.discussionOnly.length})`, opts.columns),
+        dim('Promote a finding to recommend it. ▸ opens an item: its details, its other controls, and a question for Claude.'),
+        ...board.discussionOnly.map((item) => findingItem(run, item, 'other')),
+      ], { marginTop: 1 }) : null,
+      notPosting ? column([
+        rule(`Not posting (${notPosting})`, opts.columns),
+        ...board.alreadyCovered.map((item) => findingItem(run, item, 'notPosting', true)),
+        ...board.discarded.map((item) => findingItem(run, item, 'notPosting')),
+      ], { marginTop: 1 }) : null,
+      board.positiveObservations.length ? column([
+        rule(`Positive observations (${board.positiveObservations.length})`, opts.columns),
+        ...board.positiveObservations.map((p) => text('• ' + oneLine(p))),
+      ], { marginTop: 1 }) : null,
+      column([
+        rule('About this run', opts.columns),
+        dim(shapeLine(board)),
+        lenses ? dim(`Lenses: ${lenses}.`) : null,
+        ...mergeNotes(run),
+        hasSlots ? footer(run, opts.now) : null,
+        ...(hasSlots ? agentRows(run, opts.columns) : []),
+      ], { marginTop: 1 }),
+    ]),
   ])
 }
 
@@ -719,36 +723,38 @@ function previewView(run: RunState, opts: Required<ViewOptions>): ViewNode {
     ], { gap: 2, flexWrap: 'wrap' }),
     blockers.length ? dim(`Posting is off: ${oneLine(blockers[0])}`) : dim('Post has no shortcut key: click it, or Tab to it and press Enter.'),
     run.drafts.length ? input('reword', 'Reword:', 'tell Claude what to change in the drafts', 'send') : null,
-    plan.lineComments.length ? column([
-      rule(`Line comments (${plan.lineComments.length})`, opts.columns),
-      ...plan.lineComments.map((c) => column([
-        text(lineHeader(c, posted(c.covers)), { bold: true }),
-        converted.has(c.id) ? newThreadNote(c.id) : null,
-        column([text(c.body)], { paddingLeft: 2 }),
-      ], { marginTop: 1 })),
-    ], { marginTop: 1 }) : null,
-    plan.replies.length ? column([
-      rule(`Thread replies (${plan.replies.length})`, opts.columns),
-      ...plan.replies.map((r) => column([
-        text(`${r.covers.join(', ')} · reply on ${replyThreadText(r)}${posted(r.covers) ? ' — already posted' : ''}`, { bold: true }),
-        r.isResolved === true ? warn('Target thread is resolved — the reply stays collapsed and the PR author may not see it.') : null,
-        r.isResolved === true && !posted(r.covers) ? button(`onthread-${r.id}`, 'post as a new comment instead', { dimColor: true }) : null,
-        r.isResolved === undefined ? dim('(thread resolution state unknown — a resolved thread keeps this reply collapsed)') : null,
-        column([text(r.body)], { paddingLeft: 2 }),
-      ], { marginTop: 1 })),
-    ], { marginTop: 1 }) : null,
-    column([
-      rule('Review body', opts.columns),
-      plan.body.trim()
-        ? column([dim(`For ${plan.bodyCovers.join(', ')}${posted(plan.bodyCovers) ? ' — already posted' : ''}:`), column([text(plan.body)], { paddingLeft: 2 })])
-        : dim('None.'),
-      ...plan.moved.map((m) => dim(m.reason === 'outside-diff'
-        ? `${m.id}: ${m.path}:${m.line} is outside the PR diff, so it posts ${m.to === 'file' ? 'as a file comment' : 'in the review body'}.`
-        : `${m.id}: the PR diff of ${m.path} could not be read, so ${m.path}:${m.line} posts in the review body.`)),
-      ...plan.bodyCovers.filter((id) => converted.has(id)).map(newThreadNote),
-      ...missing.map((id) => warn(`${id} has no reply target: it posts as a new comment, not on its existing thread.`)),
-      plan.alreadyPosted.length ? dim(`Left out, already posted: ${plan.alreadyPosted.join(', ')}.`) : null,
-    ], { marginTop: 1 }),
+    scrolling([
+      plan.lineComments.length ? column([
+        rule(`Line comments (${plan.lineComments.length})`, opts.columns),
+        ...plan.lineComments.map((c) => column([
+          text(lineHeader(c, posted(c.covers)), { bold: true }),
+          converted.has(c.id) ? newThreadNote(c.id) : null,
+          column([text(c.body)], { paddingLeft: 2 }),
+        ], { marginTop: 1 })),
+      ], { marginTop: 1 }) : null,
+      plan.replies.length ? column([
+        rule(`Thread replies (${plan.replies.length})`, opts.columns),
+        ...plan.replies.map((r) => column([
+          text(`${r.covers.join(', ')} · reply on ${replyThreadText(r)}${posted(r.covers) ? ' — already posted' : ''}`, { bold: true }),
+          r.isResolved === true ? warn('Target thread is resolved — the reply stays collapsed and the PR author may not see it.') : null,
+          r.isResolved === true && !posted(r.covers) ? button(`onthread-${r.id}`, 'post as a new comment instead', { dimColor: true }) : null,
+          r.isResolved === undefined ? dim('(thread resolution state unknown — a resolved thread keeps this reply collapsed)') : null,
+          column([text(r.body)], { paddingLeft: 2 }),
+        ], { marginTop: 1 })),
+      ], { marginTop: 1 }) : null,
+      column([
+        rule('Review body', opts.columns),
+        plan.body.trim()
+          ? column([dim(`For ${plan.bodyCovers.join(', ')}${posted(plan.bodyCovers) ? ' — already posted' : ''}:`), column([text(plan.body)], { paddingLeft: 2 })])
+          : dim('None.'),
+        ...plan.moved.map((m) => dim(m.reason === 'outside-diff'
+          ? `${m.id}: ${m.path}:${m.line} is outside the PR diff, so it posts ${m.to === 'file' ? 'as a file comment' : 'in the review body'}.`
+          : `${m.id}: the PR diff of ${m.path} could not be read, so ${m.path}:${m.line} posts in the review body.`)),
+        ...plan.bodyCovers.filter((id) => converted.has(id)).map(newThreadNote),
+        ...missing.map((id) => warn(`${id} has no reply target: it posts as a new comment, not on its existing thread.`)),
+        plan.alreadyPosted.length ? dim(`Left out, already posted: ${plan.alreadyPosted.join(', ')}.`) : null,
+      ], { marginTop: 1 }),
+    ]),
   ])
 }
 

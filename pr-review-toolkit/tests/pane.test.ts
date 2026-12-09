@@ -536,6 +536,27 @@ test('nothing that posts or approves is one key away', () => {
   expect(textOf(onPreview())).toContain('Post has no shortcut key: click it, or Tab to it and press Enter.')
 })
 
+test('the board and the preview scroll their content under fixed actions', () => {
+  const scrolled = (v: ViewNode): ViewNode[] => {
+    const out: ViewNode[] = []
+    const walk = (n: ViewNode) => { if (n.type !== 'Box') return; if (n.props.overflowY === 'scroll') out.push(n); n.children.forEach(walk) }
+    walk(v)
+    return out
+  }
+  for (const [run, fixed, inside] of [
+    [onBoard(), ['draft', 'too-picky', 'approve'], 'Recommended to post'],
+    [onPreview(), ['post', 'edit', 'event-comment', 'reword'], 'This swallows the error.'],
+  ] as const) {
+    const v = view(run)
+    const boxes = scrolled(v)
+    expect(boxes).toHaveLength(1)
+    const box = boxes[0]!
+    expect(fixed.filter((k) => findNode(box, k))).toEqual([])
+    expect(fixed.filter((k) => !findNode(v, k))).toEqual([])
+    expect(viewText(box)).toContain(inside)
+  }
+})
+
 test('review text is cleaned for display: controls, bidi controls and separators', () => {
   expect(clean('a\r\nb\rc d e')).toBe('a\nb\nc\nd\ne')
   expect(clean('x‮evil‬⁦y⁩‎‏؜')).toBe('xevily')

@@ -51,7 +51,8 @@ update and runs the effects after it. Every reducer leaves the run unchanged
 when its event no longer applies (another run, a stage that moved on), so a late
 answer from detached work changes nothing. Each step is driven by an event (the
 command, an agent's `turn.complete`, a 30-second tick, a press), never by one
-long hook, since a hook has 10 seconds of its own time.
+long hook, since a hook has 10 seconds of its own time (40 in a build that runs
+mods without a JIT).
 
 `$` cannot be passed to an imported function, and a state atom must be declared
 in the file whose hooks use it, so the whole mod is one hooks file over a pure

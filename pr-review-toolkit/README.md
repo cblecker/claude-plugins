@@ -11,7 +11,7 @@ voice, preview exactly what will post, and post with one deliberate press.
 
 ## Requirements
 
-- **Claude Code 2.1.334 or later, in the terminal.** No plugin manifest field
+- **Claude Code 2.1.337 or later, in the terminal.** No plugin manifest field
   can state a minimum version, so it is stated here.
 - **Personal machines only.** Managed settings that set `allowedMcpServers`
   withhold the mod's tools, and `allowManagedModsOnly` refuses the mod.
