@@ -77,7 +77,7 @@ export function applyFindings(run: RunState | null, agentId: string | undefined,
   const [key, slot] = hit
   const refused = refusal(run, slot, 'finder', 'finding')
   if (refused) return { answer: refused, run, added: [] }
-  const v = validateFindings(input)
+  const v = validateFindings(input, run.checkoutPath)
   if ('errors' in v) return { answer: fixThese(v.errors), run, added: [] }
   const lens = slot.lens ?? 'unknown'
   const candidates = { ...run.candidates }

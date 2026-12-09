@@ -1,5 +1,6 @@
 import type { Group, PriorFinding, PrMeta, RunState } from './types'
 import { findItem, leadOf } from './board'
+import { cutAt } from './text'
 
 // Per-PR memory: what earlier runs on a PR found and what the person did with each
 // finding, kept in the plugin's store under one key per PR. The store is one JSON file
@@ -16,6 +17,9 @@ export type PrMemory = {
 
 export const MEMORY_MAX_FINDINGS = 200
 export const MEMORY_MAX_AGE_DAYS = 90
+// A finding's text as stored, so the store stays compact whatever an agent reported.
+export const MEMORY_TITLE_MAX = 200
+export const MEMORY_CLAIM_MAX = 1000
 const DAY = 24 * 3600 * 1000
 
 export const memoryKey = (pr: Pick<PrMeta, 'owner' | 'repo' | 'number'>): string => `pr:${pr.owner}/${pr.repo}#${pr.number}`.toLowerCase()
@@ -78,7 +82,7 @@ export function rememberRun(mem: PrMemory | null, run: RunState, now: number): P
     if (disposition === 'posted' || disposition === 'dismissed') acted = true
     const entry: PriorFinding = {
       id: '', path: lead.path, ...(lead.line !== undefined ? { line: lead.line } : {}), ...(quotePrefix(lead.quote) ? { quotePrefix: quotePrefix(lead.quote) } : {}),
-      title: g.title || lead.title, claim: g.claim || lead.claim, severity: lead.severity,
+      title: cutAt(g.title || lead.title, MEMORY_TITLE_MAX), claim: cutAt(g.claim || lead.claim, MEMORY_CLAIM_MAX), severity: lead.severity,
       ...(g.refutation ? { verdict: g.refutation.verdict } : {}), disposition, headSha: run.pr.headSha, runId: run.runId, groupId: g.id,
     }
     // This run's own entry first (it wrote one when the board was reached), else the

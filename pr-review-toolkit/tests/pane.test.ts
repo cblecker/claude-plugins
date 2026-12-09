@@ -538,7 +538,7 @@ test('nothing that posts or approves is one key away', () => {
 
 test('review text is cleaned for display: controls, bidi controls and separators', () => {
   expect(clean('a\r\nb\rc d e')).toBe('a\nb\nc\nd\ne')
-  expect(clean('x‮evil‬⁦y⁩‎‏')).toBe('xevily')
+  expect(clean('x‮evil‬⁦y⁩‎‏؜')).toBe('xevily')
   expect(clean('tab\there\u0007bell\u009Fc1')).toBe('tab\there bell c1')
 })
 

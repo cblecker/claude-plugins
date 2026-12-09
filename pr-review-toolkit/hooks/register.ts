@@ -221,24 +221,35 @@ async function writeRecord($: EngineInterface, file: { name: string; text: strin
 
 // The run's latest state, written after every change, one write at a time in order. A
 // state that cannot be written drops the resume pointer: a resume must never bring back
-// an older state (a preview whose review has since posted).
-let snapshots: Promise<unknown> = Promise.resolve()
+// an older state (a preview whose review has since posted). The chain resolves to
+// whether that holds for the latest state: it was written, or both pointers are gone.
+let snapshots: Promise<boolean> = Promise.resolve(true)
 function snapshot($: EngineInterface, run: RunState) {
   const file = latestFile(run)
-  snapshots = snapshots.then(async () => {
-    if (!file || !(await writeRecord($, file))) await dropPointer($)
-  })
+  snapshots = snapshots.then(async () => (!!file && (await writeRecord($, file))) || dropPointer($))
 }
 
-async function dropPointer($: EngineInterface) {
+// Drops both resume pointers, each on its own; true when neither is left.
+async function dropPointer($: EngineInterface): Promise<boolean> {
+  let dropped = true
   try {
     await $.state.set(resumeRef, null, { lasts: 'transcript' })
-    const dir = await dataFolder($)
-    const session = (await $.process.hookEnv()).CLAUDE_CODE_SESSION_ID
-    if (dir && session) await $.fs.remove(`${dir}/${sessionPointerName(session)}`).catch(() => undefined)
   } catch (err) {
+    dropped = false
     debug($, `review resume pointer not dropped: ${errorMessage(err)}`)
   }
+  try {
+    const dir = await dataFolder($)
+    const session = (await $.process.hookEnv()).CLAUDE_CODE_SESSION_ID
+    if (dir && session) {
+      const path = `${dir}/${sessionPointerName(session)}`
+      await $.fs.remove(path).catch(async (err) => { if (await $.fs.exists(path).catch(() => true)) throw err })
+    }
+  } catch (err) {
+    dropped = false
+    debug($, `review session resume pointer not removed: ${errorMessage(err)}`)
+  }
+  return dropped
 }
 
 // A new run, its id from the clock (readPointer accepts only this shape), and its
@@ -507,10 +518,17 @@ async function post($: EngineInterface, shown: ShownPreview | null) {
   }
   const claimed = claim.run
   // The posting state reaches the snapshot before anything is written to GitHub, so a
-  // resume can never offer this review for posting again.
-  await snapshots
+  // resume can never offer this review for posting again. When it could not be saved and
+  // a resume pointer is left, nothing is sent: the run goes back to its preview.
+  if (!(await snapshots)) {
+    await setRun($, (r) => finishPosting(r, claimed, { posted: [], error: UNSAVED, log: [], finished: false }))
+    $.ui.toast(UNSAVED)
+    return
+  }
   void send($, claimed).catch((err) => debug($, `review posting not recorded: ${errorMessage(err)}`))
 }
+
+const UNSAVED = 'Nothing was posted: the review could not be saved in the plugin data folder first, so a resume could post it again.'
 
 async function record($: EngineInterface, claimed: RunState, out: PostResult) {
   try {
@@ -763,7 +781,7 @@ export const register: Register = (on, rawOptions: PluginOptions) => {
     const run = await getRun($)
     const hit = slotOf(run, e.agentId)
     if (!run || !hit) return { result: unknownAgent(run) }
-    const v = validateRefutations(e, hit[1].groupIds ?? [])
+    const v = validateRefutations(e, hit[1].groupIds ?? [], run.checkoutPath)
     if ('errors' in v) {
       let answer = ''
       await setRun($, (r) => { const out = rejectRefutation(r, e.agentId, v.errors); answer = out.answer; return out.run })

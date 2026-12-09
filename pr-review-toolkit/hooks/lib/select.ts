@@ -30,7 +30,7 @@ export function parseSelection(j: unknown): Selection | null {
     lenses.push({ name: l.name, effort: lensEffort(l.name), rationale: String(l.rationale || '') })
   }
   if (!lenses.length) return null
-  if (!seen.has('code-reviewer')) lenses.unshift({ name: 'code-reviewer', effort: 'high', rationale: 'General correctness always runs.' })
+  if (!seen.has('code-reviewer')) lenses.unshift({ name: 'code-reviewer', effort: lensEffort('code-reviewer'), rationale: 'General correctness always runs.' })
   else lenses.sort((a, b) => (a.name === 'code-reviewer' ? -1 : b.name === 'code-reviewer' ? 1 : 0))
   const s = j.shape
   const fileCount = isRecord(s) ? count(s.fileCount) : null

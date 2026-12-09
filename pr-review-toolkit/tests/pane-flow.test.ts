@@ -383,9 +383,9 @@ test('reply-on-thread toggles pressed back to back both stick', async ($, on) =>
 })
 
 // A run on the board, its pointers written; the session then ends as a resume does.
-async function toBoardAndEnd($: Engine, on: On, hold: (w: ReturnType<typeof world>) => void = () => {}) {
+async function toBoardAndEnd($: Engine, on: On, hold: (w: ReturnType<typeof world>) => void = () => {}, opts: Parameters<typeof world>[1] = {}) {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
-  const w = world(on, { model: oneLens })
+  const w = world(on, { model: oneLens, ...opts })
   hold(w)
   await $.session.start(START)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -400,6 +400,32 @@ async function toBoardAndEnd($: Engine, on: On, hold: (w: ReturnType<typeof worl
   await clock.settle()
   return { clock, w, ui }
 }
+
+test('a post whose state cannot be saved, with a resume pointer left, sends nothing', async ($, on) => {
+  // The data folder turns read-only once the preview is up: the posting state and the
+  // session-keyed pointer can be neither written nor removed.
+  const readOnly = { current: false }
+  const { clock, w, ui } = await toBoardAndEnd($, on, () => {}, { readOnly })
+  const pointer = JSON.parse(w.files['/data/resume-s1.json']!)
+  const file = `/data/review-${pointer.runId}-run.json`
+  const saved = JSON.parse(w.files[file]!)
+  const item = { id: 'F1', title: 'F1', severity: 'important', claim: 'c', location: { path: 'a.go', line: 4 } }
+  w.files[file] = JSON.stringify({
+    ...saved, stage: 'preview', event: 'COMMENT', selected: ['F1'], drafts: [{ id: 'F1', kind: 'line', path: 'a.go', line: 4, body: 'one' }],
+    board: { ...saved.board, recommendedToPost: [item] },
+    plan: { headSha: saved.pr.headSha, mergeBase: saved.mergeBase, replies: [], body: '', bodyCovers: [], moved: [], alreadyPosted: [], lineComments: [{ id: 'F1', covers: ['F1'], path: 'a.go', line: 4, body: 'one' }] },
+  })
+  await $.session.start(START)
+  await clock.settle()
+  expect(await ui.find({ key: 'post' })).toBeDefined()
+  readOnly.current = true
+  await ui.press({ key: 'post' })
+  await clock.settle()
+  expect(w.writes).toEqual([])
+  expect(w.toasts.at(-1)).toMatch(/^Nothing was posted: the review could not be saved/)
+  expect(await ui.find({ key: 'post' })).toBeDefined()
+  await ui.unmount()
+})
 
 test('resume uses the kept pointer when it comes back, and says so', async ($, on) => {
   const { clock, w, ui } = await toBoardAndEnd($, on)

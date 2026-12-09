@@ -13,17 +13,31 @@ const MIN_QUOTE = 6
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 
+// A file path as the checks and GitHub take it: relative to the checkout root (`root`,
+// the agents' working directory). A leading root and `./` are dropped; null when what is
+// left is absolute, under `~`, or climbs out with `..`.
+const pathRule = (root: string): string => `must be relative to the checkout root${root ? ` (${root})` : ''}, e.g. src/a.go`
+function checkoutRelative(path: string, root: string): string | null {
+  let p = path
+  const r = root.replace(/\/+$/, '')
+  if (r && p.startsWith(r + '/')) p = p.slice(r.length + 1)
+  while (p.startsWith('./')) p = p.slice(2)
+  return p && !/^[/~]/.test(p) && !p.split('/').includes('..') ? p : null
+}
+
 // One finding, or the errors in it. A lens used to the pre-3.0 shape may send
 // `location: { path, line }`; it is read as path and line.
-function finding(raw: unknown, i: number, errors: string[]): Finding | null {
+function finding(raw: unknown, i: number, errors: string[], root: string): Finding | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { errors.push(`findings[${i}] must be an object`); return null }
   const f = raw as Record<string, unknown>
   const loc = f.location && typeof f.location === 'object' ? f.location as Record<string, unknown> : {}
-  const path = str(f.path) || str(loc.path)
+  const given = str(f.path) || str(loc.path)
+  const path = given === 'PR' ? given : given ? checkoutRelative(given, root) ?? '' : ''
   const line = f.line ?? loc.line
   const at = `findings[${i}]`
   const before = errors.length
-  if (!path) errors.push(`${at}.path is required (a file path, or "PR" for a PR-wide finding)`)
+  if (!given) errors.push(`${at}.path is required (a file path, or "PR" for a PR-wide finding)`)
+  else if (!path) errors.push(`${at}.path ${pathRule(root)}`)
   for (const k of ['title', 'claim', 'failureScenario', 'wrongIf']) if (!str(f[k])) errors.push(`${at}.${k} is required`)
   if (!SEVERITIES.includes(str(f.severity))) errors.push(`${at}.severity must be critical|important|suggestion`)
   if (line !== undefined && line !== null) {
@@ -45,12 +59,12 @@ export type FindingsDeposit = { findings: Finding[]; positiveObservations: strin
 
 // A lens deposit: its findings and up to two positive observations (more are cut, an
 // absent list is empty).
-export function validateFindings(input: unknown): { errors: string[] } | { deposit: FindingsDeposit } {
+export function validateFindings(input: unknown, root = ''): { errors: string[] } | { deposit: FindingsDeposit } {
   const errors: string[] = []
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
   if (!Array.isArray(i.findings)) return { errors: ['findings must be an array (empty when there are none)'] }
   if (i.findings.length > MAX_FINDINGS) return { errors: [`at most ${MAX_FINDINGS} findings: keep the most important`] }
-  const findings = i.findings.map((f, n) => finding(f, n, errors))
+  const findings = i.findings.map((f, n) => finding(f, n, errors, root))
   const positives = Array.isArray(i.positiveObservations) ? i.positiveObservations.map(str).filter(Boolean).slice(0, MAX_POSITIVES) : []
   return errors.length ? { errors } : { deposit: { findings: findings as Finding[], positiveObservations: positives } }
 }
@@ -96,7 +110,7 @@ export type RefutationEntry = {
 // narrowing needs its tightened claim. A refutation without a counter-quote is taken (a
 // disproof by absence has no line to quote) and code records it as contested; a
 // counter-quote sent with another verdict is kept (it can ground a lower severity).
-export function validateRefutations(input: unknown, ids: readonly string[]): { errors: string[] } | { entries: RefutationEntry[] } {
+export function validateRefutations(input: unknown, ids: readonly string[], root = ''): { errors: string[] } | { entries: RefutationEntry[] } {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
   if (!Array.isArray(i.verdicts)) return { errors: ['verdicts must be an array, one entry per finding'] }
   const errors: string[] = []
@@ -114,13 +128,15 @@ export function validateRefutations(input: unknown, ids: readonly string[]): { e
     if (!SEVERITIES.includes(str(v.severity))) errors.push(`${at}.severity must be critical|important|suggestion`)
     if (!INTRODUCED.includes(str(v.introducedByPr))) errors.push(`${at}.introducedByPr must be yes|no|unclear`)
     const cq = v.counterQuote && typeof v.counterQuote === 'object' ? v.counterQuote as Record<string, unknown> : null
-    const cqOk = !!cq && !!str(cq.path) && Number.isInteger(cq.line) && (cq.line as number) >= 1 && str(cq.quote).replace(/\s/g, '').length >= MIN_QUOTE
-    if (cq && !cqOk) errors.push(`${at}.counterQuote needs path, line and the exact quoted code (at least ${MIN_QUOTE} characters)`)
+    const cqPath = cq && str(cq.path) ? checkoutRelative(str(cq.path), root) : null
+    const cqOk = !!cq && !!cqPath && Number.isInteger(cq.line) && (cq.line as number) >= 1 && str(cq.quote).replace(/\s/g, '').length >= MIN_QUOTE
+    if (cq && str(cq.path) && !cqPath) errors.push(`${at}.counterQuote.path ${pathRule(root)}`)
+    else if (cq && !cqOk) errors.push(`${at}.counterQuote needs path, line and the exact quoted code (at least ${MIN_QUOTE} characters)`)
     if (str(v.verdict) === 'narrowed' && !str(v.tightenedClaim)) errors.push(`${at}.tightenedClaim is required for narrowed`)
     if (errors.length > before) return
     seen.add(id)
     const e: RefutationEntry = { id, verdict: str(v.verdict) as RefutationEntry['verdict'], reasoning: str(v.reasoning), severity: str(v.severity) as Severity, introducedByPr: str(v.introducedByPr) as RefutationEntry['introducedByPr'] }
-    if (cqOk) e.counterQuote = { path: str(cq!.path), line: cq!.line as number, quote: String(cq!.quote) }
+    if (cqOk) e.counterQuote = { path: cqPath!, line: cq!.line as number, quote: String(cq!.quote) }
     if (str(v.tightenedClaim)) e.tightenedClaim = str(v.tightenedClaim)
     entries.push(e)
   })

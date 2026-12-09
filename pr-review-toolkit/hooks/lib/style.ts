@@ -12,6 +12,8 @@ export const STYLE_KEEP = 10
 export const STYLE_FEED = 5
 export const STYLE_PER_POST = 3
 const EXAMPLE_MAX = 1500
+// The latest Reword instructions an example keeps: their number grows with every Reword.
+export const ASKED_KEEP = 3
 
 export type StyleExample = { before: string; asked?: string[]; after: string; at: number }
 export type StyleMemory = { v: 1; examples: StyleExample[] }
@@ -23,7 +25,7 @@ export function readStyle(value: unknown): StyleMemory {
     v: 1,
     examples: v.examples
       .filter((e): e is StyleExample => !!e && typeof e.before === 'string' && typeof e.after === 'string' && typeof e.at === 'number')
-      .map(({ before, asked, after, at }) => (Array.isArray(asked) && asked.length && asked.every((a) => typeof a === 'string') ? { before, asked, after, at } : { before, after, at })),
+      .map(({ before, asked, after, at }) => (Array.isArray(asked) && asked.length && asked.every((a) => typeof a === 'string') ? { before, asked: asked.slice(-ASKED_KEEP), after, at } : { before, after, at })),
   }
 }
 
@@ -36,7 +38,7 @@ export function rewrites(first: Draft[] | undefined, final: Draft[], posted: str
     if (!posted.includes(d.id)) continue
     const before = first.find((f) => f.id === d.id)
     if (!before || clean(before.body).trim() === clean(d.body).trim()) continue
-    out.push({ before: before.body.slice(0, EXAMPLE_MAX), ...(asked.length ? { asked: [...asked] } : {}), after: d.body.slice(0, EXAMPLE_MAX), at: now })
+    out.push({ before: before.body.slice(0, EXAMPLE_MAX), ...(asked.length ? { asked: asked.slice(-ASKED_KEEP) } : {}), after: d.body.slice(0, EXAMPLE_MAX), at: now })
   }
   return out
 }

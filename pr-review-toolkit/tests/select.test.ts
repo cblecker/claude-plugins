@@ -19,6 +19,8 @@ test('a fenced reply keeps known lenses, dedupes, forces code-reviewer first', a
   const s = await selectLenses(io, diff, 'm1')
   expect(s.source).toBe('selector')
   expect(s.lenses.map((l) => l.name)).toEqual(['code-reviewer', 'pr-test-analyzer'])
+  // A code-reviewer the reply left out runs at its roster effort.
+  expect(s.lenses[0]!.effort).toBe('medium')
   expect(s.shape!.fileCount).toBe(2)
 })
 
