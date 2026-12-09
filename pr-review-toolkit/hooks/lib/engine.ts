@@ -1,6 +1,6 @@
 import type { Usage } from './types'
 import type { LiveAgents, Limits } from './machine'
-import { DEFAULT_LIMITS } from './machine'
+import { MAX_ATTEMPTS } from './machine'
 
 // What the engine in register.ts reads from the platform, as pure functions: the plugin
 // options, the run's bounds, and the session's agents.
@@ -48,10 +48,11 @@ export function readOptions(raw: Readonly<Record<string, unknown>> | undefined):
 export const MAX_PARALLEL = 8
 export function limitsFor(options: Options, concurrent: number, now: number): Limits {
   return {
-    ...DEFAULT_LIMITS, now,
+    now,
     capacity: Math.max(1, Math.min(MAX_PARALLEL, concurrent - 2)),
     deadlineMs: options.slotDeadlineMinutes * 60000,
     refuteCap: options.refuteCap, groupsPerRefuter: options.groupsPerRefuter,
+    maxAttempts: MAX_ATTEMPTS,
   }
 }
 

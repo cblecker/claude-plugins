@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import {
-  applyKey, approvalCaveat, approveWithoutComments, askPrompt, backToBoard, backToPreview, clean, demoteItem, drawView, findNode, promoteItem,
+  applyKey, approvalCaveat, approveWithoutComments, askPrompt, backToBoard, backToPreview, demoteItem, drawView, findNode, promoteItem,
   rewordPrompt, setEvent, startDrafting, startReword, storeToggledPlan, suggestedEvent, tally, textChunks, toggleReplyOnThread, toggleSelect, tooPickyRun, view, viewKeys, viewText,
 } from '../hooks/lib/pane'
 import type { Span, ViewNode } from '../hooks/lib/pane'
@@ -9,6 +9,7 @@ import { buildBoard } from '../hooks/lib/board'
 import { candidate, finding, runOf } from './fixtures'
 import { acceptDrafts, cleanDrafts, draftsRejection } from '../hooks/lib/drafting'
 import { emptyPlan, planPosting, postingBlockers } from '../hooks/lib/posting'
+import { clean } from '../hooks/lib/text'
 import type { Board, FollowUpBoard, PostingPlan, Refutation, RunState, Severity, Thread } from '../hooks/lib/types'
 import { HEAD, MB, PANE, world } from './world'
 
@@ -291,7 +292,7 @@ test('board view: failed lenses and a failed verifier show as warnings', () => {
   expect(t).toContain('⚠ The follow-up verifier did not complete')
 })
 
-test('board view: approving would approve unverified requests (R32)', () => {
+test('board view: approving would approve unverified requests', () => {
   const run = onBoard()
   expect(approvalCaveat(run)).toBe('Approving would approve unverified requests: P1 (partial), P2 (unverifiable).')
   expect(textOf(run)).toContain('⚠ Approving would approve unverified requests: P1 (partial), P2 (unverifiable).')
@@ -342,7 +343,7 @@ test('drafting view says Claude is drafting, with a way back', () => {
   expect(keysOf(rewording)).toEqual(['back', 'preview', 'cancel'])
 })
 
-test('preview view: what posts, the tally, event choice, post and edit (R27, R30)', () => {
+test('preview view: what posts, the tally, event choice, post and edit', () => {
   const run = onPreview()
   const v = view(run)
   const t = viewText(v)
@@ -361,7 +362,7 @@ test('preview view: what posts, the tally, event choice, post and edit (R27, R30
   expect(postingBlockers(run)).toEqual([])
 })
 
-test('preview view: a review event is required for line and body content (R30)', () => {
+test('preview view: a review event is required for line and body content', () => {
   const run = onPreview({ event: null })
   expect(keysOf(run)).not.toContain('post')
   expect(textOf(run)).toContain('Posting is off: Choose a review event: line comments and review-body text post as a review.')
@@ -374,7 +375,7 @@ test('preview view: replies alone submit no review event', () => {
   expect(keysOf(run)).toContain('post')
 })
 
-test('preview view: resolved and unknown thread state on replies (R28)', () => {
+test('preview view: resolved and unknown thread state on replies', () => {
   // A reply kept on its resolved thread: the warning, and the way back to a new comment.
   const resolved = onPreview({ plan: plan({ replies: [{ ...plan().replies[0]!, isResolved: true }] }) })
   expect(textOf(resolved)).toContain('⚠ Target thread is resolved — the reply stays collapsed and the PR author may not see it.')
@@ -420,7 +421,7 @@ test('storeToggledPlan keeps a rebuilt plan only while the preview it was built 
   }
 })
 
-test('preview view: an item on a thread with no reply target is tagged (R29)', () => {
+test('preview view: an item on a thread with no reply target is tagged', () => {
   // F1 overlaps a thread whose comment id is unknown, so it is drafted as body text.
   const b = board({ followUp: null })
   const f1 = b.recommendedToPost[0]!
@@ -484,7 +485,7 @@ test('a cancelled run says it was cancelled, not that it failed', () => {
 })
 
 // Cancel (Task 16): offered wherever the run can still be abandoned, never while posting,
-// and never on a hotkey (R46): Esc returns the focus to the prompt and a Button's hotkey is
+// and never on a hotkey: Esc returns the focus to the prompt and a Button's hotkey is
 // one letter or digit, so it is a button to click, or to Tab to and press Enter on.
 test('cancel is offered in progress (any stage), on the board, drafting and previewing, and not otherwise', () => {
   const offered: [string, RunState][] = [
@@ -511,7 +512,7 @@ test('cancel is offered in progress (any stage), on the board, drafting and prev
   for (const [name, run] of absent) expect(`${name}: ${keysOf(run).includes('cancel')}`).toBe(`${name}: false`)
 })
 
-test('cancel has no hotkey, so a stray letter cannot reach it (R46)', () => {
+test('cancel has no hotkey, so a stray letter cannot reach it', () => {
   for (const run of [base(), onBoard(), onBoard({ stage: 'drafting' }), onPreview()]) {
     const node = findNode(view(run), 'cancel')
     if (!node || node.type !== 'Button') throw new Error(`no cancel button in ${run.stage}`)
@@ -519,7 +520,7 @@ test('cancel has no hotkey, so a stray letter cannot reach it (R46)', () => {
   }
 })
 
-test('nothing that posts or approves is one key away (R46)', () => {
+test('nothing that posts or approves is one key away', () => {
   const hotkey = (run: RunState, key: string): string | undefined => {
     const node = findNode(view(run), key)
     if (!node || node.type !== 'Button') throw new Error(`no button ${key}`)
@@ -636,7 +637,7 @@ test('promote selects the finding, demote and too picky deselect what they move,
   expect(demoteItem(onPreview(), 'F2')!.stage).toBe('preview')
 })
 
-test('draft moves to drafting first, with a fresh slate and Comment by default (R32, R34)', () => {
+test('draft moves to drafting first, with a fresh slate and Comment by default', () => {
   const run = onBoard({ plan: plan(), error: 'old', drafts: [{ id: 'F1', kind: 'body', body: 'old' }] })
   const next = startDrafting(run)!
   expect(next.stage).toBe('drafting')
@@ -661,7 +662,7 @@ test('draft moves to drafting first, with a fresh slate and Comment by default (
   expect(startDrafting(onBoard({ selected: ['F1', 'F9', 'F2'], posted: ['F2'] }))!.selected).toEqual(['F1'])
 })
 
-test('approve without comments previews an approval that posts nothing else (R32)', () => {
+test('approve without comments previews an approval that posts nothing else', () => {
   const run = approveWithoutComments(onBoard({ error: 'old' }))!
   expect(run.stage).toBe('preview')
   expect(run.event).toBe('APPROVE')
@@ -686,7 +687,7 @@ test('event buttons set the event in the preview only', () => {
   expect(applyKey(onPreview({ event: 'APPROVE' }), 'event-comment')!.event).toBe('COMMENT')
 })
 
-test('edit returns to the board and a late set_drafts is then refused (R34)', () => {
+test('edit returns to the board and a late set_drafts is then refused', () => {
   const back = backToBoard(onPreview({ error: 'x' }))!
   expect(back.stage).toBe('board')
   expect(back.drafts).toEqual([])
@@ -901,7 +902,7 @@ test('a link in review text is the pane\'s to handle, never opened by the surfac
 
 const RUN_REVIEW = { command: 'review-pr', args: '', origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 120 } }
 
-test('/review-pr opens the pane without the keys, and the pane follows the run (R14, R21, R46)', async ($, on) => {
+test('/review-pr opens the pane without the keys, and the pane follows the run', async ($, on) => {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
   const w = world(on)
   await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })

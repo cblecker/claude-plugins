@@ -1,5 +1,6 @@
 import type { Io } from './io'
 import { stripOriginCredentials } from './github'
+import { errorMessage } from './text'
 
 export type Environment = { head: string; root: string; branch: string; origin: string; mergeConfig: string; dirty: string }
 export type PinnedRange = {
@@ -25,7 +26,7 @@ export async function git(io: Io, args: string[], cwd?: string): Promise<string>
   return String(r.stdout)
 }
 
-// The checkout facts the PR resolver needs (the skill's Environment section).
+// The checkout facts the PR resolver needs.
 // Origin has any credentials stripped; dirty is trimmed at the end only, so the
 // first porcelain line keeps its status columns.
 export async function readEnvironment(io: Io): Promise<Environment> {
@@ -49,7 +50,7 @@ export async function pinRange(io: Io, root: string, baseRef: string, head: stri
   try {
     mergeBase = (await git(io, ['merge-base', 'FETCH_HEAD', head], root)).trim()
   } catch (e) {
-    throw new Error(`${e instanceof Error ? e.message : String(e)} (the checkout may be shallow; try \`git fetch --unshallow origin\`)`)
+    throw new Error(`${errorMessage(e)} (the checkout may be shallow; try \`git fetch --unshallow origin\`)`)
   }
   const baseAheadCount = Number((await git(io, ['rev-list', '--count', `${head}..FETCH_HEAD`], root)).trim()) || 0
   const range = `${mergeBase}..${head}`

@@ -14,14 +14,16 @@ function ioWith(complete: (req: CompleteRequest) => Promise<CompleteResult>): Io
   }
 }
 
-test('parseSelection keeps known lenses, dedupes, forces code-reviewer first', () => {
-  const s = parseSelection('```json\n{"lenses":[{"name":"pr-test-analyzer","rationale":"r"},{"name":"bogus","rationale":"x"},{"name":"pr-test-analyzer","rationale":"r"}],"shape":{"fileCount":2,"additions":5,"deletions":1,"notableAreas":["a"]}}\n```')!
+test('a fenced reply keeps known lenses, dedupes, forces code-reviewer first', async () => {
+  const io = ioWith(async () => ({ isAnswered: true, text: '```json\n{"lenses":[{"name":"pr-test-analyzer","rationale":"r"},{"name":"bogus","rationale":"x"},{"name":"pr-test-analyzer","rationale":"r"}],"shape":{"fileCount":2,"additions":5,"deletions":1,"notableAreas":["a"]}}\n```' }))
+  const s = await selectLenses(io, diff, 'm1')
+  expect(s.source).toBe('selector')
   expect(s.lenses.map((l) => l.name)).toEqual(['code-reviewer', 'pr-test-analyzer'])
   expect(s.shape!.fileCount).toBe(2)
 })
 
 test('parseSelection fills efforts from the roster and moves a listed code-reviewer to the front', () => {
-  const s = parseSelection('{"lenses":[{"name":"comment-analyzer","rationale":"docs"},{"name":"code-reviewer","rationale":"always"}]}')!
+  const s = parseSelection({ lenses: [{ name: 'comment-analyzer', rationale: 'docs' }, { name: 'code-reviewer', rationale: 'always' }] })!
   expect(s.lenses.map((l) => [l.name, l.effort, l.rationale])).toEqual([
     ['code-reviewer', 'medium', 'always'],
     ['comment-analyzer', 'medium', 'docs'],
@@ -30,14 +32,7 @@ test('parseSelection fills efforts from the roster and moves a listed code-revie
 })
 
 test('parseSelection rejects output that is not an object with a non-empty lenses array', () => {
-  expect(parseSelection('[1,2]')).toBeNull()
-  expect(parseSelection('42')).toBeNull()
-  expect(parseSelection('true')).toBeNull()
-  expect(parseSelection('null')).toBeNull()
-  expect(parseSelection('{"lenses":[]}')).toBeNull()
-  expect(parseSelection('{"lenses":"all"}')).toBeNull()
-  expect(parseSelection('{"lenses":[{"name":"bogus"}]}')).toBeNull()
-  expect(parseSelection('not json')).toBeNull()
+  for (const reply of [[1, 2], 42, true, null, { lenses: [] }, { lenses: 'all' }, { lenses: [{ name: 'bogus' }] }]) expect(parseSelection(reply)).toBeNull()
 })
 
 test('fallbackSelection runs every roster lens with no shape', () => {

@@ -1,12 +1,13 @@
 import { expect, test } from 'claude-code/testing'
-import { advance, agentEnded, begin, challenge, DEFAULT_LIMITS, grouped, prepared, refuterSlots, selected, skipChallenges, spawnName, spawned, tick } from '../hooks/lib/machine'
+import { advance, agentEnded, begin, challenge, grouped, prepared, refuterSlots, selected, skipChallenges, spawnName, spawned, tick } from '../hooks/lib/machine'
 import type { Limits } from '../hooks/lib/machine'
+import { DEFAULT_OPTIONS, limitsFor } from '../hooks/lib/engine'
 import { applyFindings, applyRefutations, NOT_READY } from '../hooks/lib/deposit'
 import { fallbackSelection } from '../hooks/lib/select'
 import type { Group, RunState } from '../hooks/lib/types'
 import { candidate, finding, runOf, slot } from './fixtures'
 
-const L = (over: Partial<Limits> = {}): Limits => ({ ...DEFAULT_LIMITS, now: 1000, capacity: 3, ...over })
+const L = (over: Partial<Limits> = {}): Limits => ({ ...limitsFor(DEFAULT_OPTIONS, 20, 1000), capacity: 3, ...over })
 const ok = { quote: 'ok' as const, inDiff: true }
 
 // ---- start ----
@@ -51,7 +52,7 @@ const finding2 = runOf({ slots: { 'lens:a': slot({ lens: 'a', status: 'starting'
 
 test('a spawn that answers runs the slot under its id with a deadline; a refusal fails it', () => {
   const out = spawned(finding2, 'r1', 'lens:a', { agentId: 'ag1' }, L({ capacity: 1 }))
-  expect(out.run!.slots['lens:a']).toMatchObject({ status: 'running', agentId: 'ag1', startedAt: 1000, deadlineAt: 1000 + DEFAULT_LIMITS.deadlineMs })
+  expect(out.run!.slots['lens:a']).toMatchObject({ status: 'running', agentId: 'ag1', startedAt: 1000, deadlineAt: 1000 + L().deadlineMs })
   // At capacity, lens:b waits.
   expect(out.effects).toEqual([])
   expect(spawned(finding2, 'r1', 'lens:a', { deny: 'policy' }, L()).run!.slots['lens:a']).toMatchObject({ status: 'failed', reason: 'not started: policy' })

@@ -87,6 +87,10 @@ test('an overlap carries the collected thread, never the model\'s; already cover
   const out = routeGroup(run(), group('F1', ['c1'], { overlap: { status: 'already_covered', threadId: 'T1', rationale: 'same' }, refutation: refutation('survived') }))!
   expect(out.section).toBe('alreadyCovered')
   expect(out.item.existingReviewOverlap).toEqual({ status: 'already_covered', commentId: 11, isResolved: false, threadAuthor: 'bot', threadPath: 'a.go', threadLine: 3, rationale: 'same' })
+  // On one of your own threads, the item points to that thread's follow-up item.
+  const followUp = followUpBoard({ reviewedCommit: 'abc1234', threads: [{ id: 'T0', path: 'z.go', author: 'me', body: 'b', replies: [] }, { id: 'T1', path: 'a.go', author: 'me', body: 'b', replies: [] }], reviewSummaries: [] } as any, [], false)
+  const mine = routeGroup(run(), group('F1', ['c1'], { overlap: { status: 'overlaps', threadId: 'T1', rationale: 'same' } }), { followUp })!
+  expect(mine.item.followUpItemId).toBe('P2')
 })
 
 test('an unanchored lead routes to Other; an outside-diff line is tagged', () => {

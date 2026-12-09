@@ -1,5 +1,5 @@
 import type { RunState } from './types'
-import { isWorking } from './types'
+import { isOnBoard, isWorking } from './types'
 
 // How a review run ends before it finishes: the pane's cancel, a session that ends
 // (/clear, /resume, exit), and a reload that finds a run mid-post. Pure: every change
@@ -29,8 +29,7 @@ export function cancelRun(run: RunState | null): Cancel {
 }
 
 // Whether the pane offers cancel: the stages a run can still be abandoned in.
-export const cancellable = (run: RunState | null): boolean =>
-  !!run && (isWorking(run) || run.stage === 'board' || run.stage === 'drafting' || run.stage === 'preview')
+export const cancellable = (run: RunState | null): boolean => isWorking(run) || isOnBoard(run)
 
 // A reload (session.start) loses the module variables a post ran in, so a run found
 // posting has no live post. Its outcomes are unknown and no ids were recorded, so it

@@ -1,4 +1,5 @@
 import type { Candidate, QuoteCheck, Refutation, RunState, Slot } from './types'
+import { isOnBoard, slotOf } from './types'
 import { validateFindings, validateVerdicts } from './validate'
 import type { RefutationEntry } from './validate'
 import type { CounterCheck } from './checks'
@@ -20,13 +21,6 @@ const STOP = 'Do not resubmit.'
 export const NOT_COLLECTING = `rejected: this review run is no longer collecting results. ${STOP}`
 export const UNKNOWN_AGENT = `rejected: this agent is not part of the current review run. ${STOP}`
 export const ACCEPTED = 'accepted. Your report is complete: end your turn now, with no further tool calls.'
-
-// The slot an agent fills, by its id.
-export function slotOf(run: RunState | null, agentId: string | undefined): [string, Slot] | null {
-  if (!run || !agentId) return null
-  const hit = Object.entries(run.slots).find(([, s]) => s.agentId === agentId)
-  return hit ?? null
-}
 
 type Out = { answer: string; run: RunState | null; added: string[] }
 
@@ -121,7 +115,7 @@ export function applyRefutations(run: RunState | null, agentId: string | undefin
   if (!run || !hit) return { answer: unknownAgent(run), run, added: [] }
   const [key, slot] = hit
   // On-demand challenges land on the board, and while drafting or previewing.
-  const stage = run.stage === 'challenging' ? 'challenging' : ['board', 'drafting', 'preview'].includes(run.stage) ? run.stage : 'challenging'
+  const stage = isOnBoard(run) ? run.stage : 'challenging'
   const refused = refusal(run, slot, 'refuter', stage)
   if (refused) return { answer: refused, run, added: [] }
   const byId = new Map(entries.map((e) => [e.id, e]))

@@ -10,6 +10,9 @@ export function clean(value: unknown): string {
   return String(value ?? '').replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(CONTROL, ' ').replace(BIDI, '')
 }
 
+// An error as text, whatever was thrown.
+export const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
 // A string cut to at most `max` UTF-16 units, never between the halves of a surrogate pair.
 export function cutAt(text: string, max: number): string {
   const cut = text.slice(0, max)

@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
-import { latestName, readPointer, readSaved, RECORD_MAX, recordFile, restoreRun, RESUMED_POSTING, RESUMED_STOPPED, sessionPointerName, totals } from '../hooks/lib/record'
+import { INTERRUPTED } from '../hooks/lib/cleanup'
+import { latestName, readPointer, readSaved, RECORD_MAX, recordFile, restoreRun, RESUMED_STOPPED, sessionPointerName, totals } from '../hooks/lib/record'
 import { runOf, slot } from './fixtures'
 
 test('a stage change writes one file named by run, order and stage; no change writes none', () => {
@@ -48,7 +49,7 @@ test('agents that were running are lost; each stage settles with what landed', (
   expect(restoreRun(runOf({ slots: { b: slot() } }), at).run).toMatchObject({ stage: 'failed', error: RESUMED_STOPPED })
   expect(restoreRun(runOf({ stage: 'selecting' }), at).run.stage).toBe('failed')
   expect(restoreRun(runOf({ stage: 'grouping' }), at).regroup).toBe(true)
-  expect(restoreRun(runOf({ stage: 'posting' }), at).run).toMatchObject({ stage: 'done', error: RESUMED_POSTING })
+  expect(restoreRun(runOf({ stage: 'posting' }), at).run).toMatchObject({ stage: 'done', error: INTERRUPTED })
   expect(restoreRun(runOf({ stage: 'drafting', drafts: [{ id: 'F1', kind: 'body', body: 'x' }] }), at).run).toMatchObject({ stage: 'board', drafts: [] })
   const plan = { headSha: 'h', mergeBase: 'm', replies: [], lineComments: [], body: 'b', bodyCovers: ['F1'], moved: [], alreadyPosted: [] }
   expect(restoreRun(runOf({ stage: 'drafting', plan }), at).run.stage).toBe('preview')

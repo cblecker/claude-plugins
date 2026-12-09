@@ -3,6 +3,8 @@ import type { Draft, PlannedReply, PostingPlan, ReviewEvent, RunState } from './
 import { parseDeltaHunks, SHA_RE } from './followup'
 import { mcpJson } from './github'
 import { replyTarget, selectedItem } from './drafting'
+import { errorMessage } from './text'
+import { threadUrl } from './links'
 
 // Posting: the plan fixed when drafts are accepted (anchors checked against the PR
 // diff, out-of-diff line drafts posted on their file or in the review body), what blocks posting, and
@@ -17,7 +19,6 @@ export type PostResult = { posted: string[]; error?: string; log: string[]; fini
 
 const GIT_TIMEOUT_MS = 120000
 const MOVED_HEAD = 'The PR head moved since the review; re-run on the new head.'
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 export function inDiff(hunks: Hunks, line: number): boolean {
   return hunks.some(([a, b]) => line >= a && line <= b)
@@ -109,10 +110,7 @@ function headAnchor(run: RunState, covers: string[]): { path: string; line: numb
 // with no such line, as a file comment on the file, or in the review body.
 export function planPosting(run: RunState, drafts: Draft[], hunksByPath: HunksByPath): PostingPlan {
   const posted = new Set(run.posted)
-  const plan: PostingPlan = {
-    headSha: run.pr.headSha, mergeBase: run.mergeBase,
-    replies: [], lineComments: [], body: '', bodyCovers: [], moved: [], alreadyPosted: [], newThreads: [],
-  }
+  const plan: PostingPlan = { ...emptyPlan(run), newThreads: [] }
   const body: string[] = []
   const onThread = new Set(run.replyOnThread)
   const hunksOf = (path: string) => (Object.hasOwn(hunksByPath, path) ? hunksByPath[path] : null)
@@ -145,8 +143,8 @@ export function planPosting(run: RunState, drafts: Draft[], hunksByPath: HunksBy
       }
       // A reply in a resolved thread stays collapsed, so it posts as a new comment linking it.
       plan.newThreads!.push({ id: d.id, commentId: d.commentId })
-      const url = `https://github.com/${run.pr.owner}/${run.pr.repo}/pull/${run.pr.number}#discussion_r${d.commentId}`
-      const text = `Following up on [a resolved thread](${url}):\n\n${d.body.trim()}`
+      const url = threadUrl(run.pr, d.commentId)
+      const text = `${url ? `Following up on [a resolved thread](${url})` : 'Following up on a resolved thread'}:\n\n${d.body.trim()}`
       const at = headAnchor(run, covers)
       if (at) anchor(d.id, covers, at.path, at.line, text)
       else if (thread.threadPath && hunksOf(thread.threadPath)?.length) plan.lineComments.push({ id: d.id, covers, path: thread.threadPath, body: text, subject: 'file' })
@@ -172,8 +170,8 @@ export function emptyPlan(run: RunState): PostingPlan {
   return { headSha: run.pr.headSha, mergeBase: run.mergeBase, replies: [], lineComments: [], body: '', bodyCovers: [], moved: [], alreadyPosted: [] }
 }
 
-const hasReviewContent = (plan: PostingPlan): boolean => plan.lineComments.length > 0 || plan.body.trim() !== ''
-const reviewCovers = (plan: PostingPlan): string[] => [...plan.lineComments.flatMap((c) => c.covers), ...plan.bodyCovers]
+export const hasReviewContent = (plan: PostingPlan): boolean => plan.lineComments.length > 0 || plan.body.trim() !== ''
+export const reviewCovers = (plan: PostingPlan): string[] => [...plan.lineComments.flatMap((c) => c.covers), ...plan.bodyCovers]
 
 // The review event that posting submits, for the preview's tally too: the chosen event
 // when the plan has line comments or review-body text (one is required then); with
@@ -267,14 +265,15 @@ export function isRefusal(text: string): boolean {
 type Write = { ok: true } | { ok: false; refused: boolean; why: string }
 async function write(io: Io, tool: string, args: Record<string, unknown>): Promise<Write> {
   let r: McpResult
-  try { r = await io.mcp(tool, args) } catch (e) { return { ok: false, refused: false, why: message(e) } }
+  try { r = await io.mcp(tool, args) } catch (e) { return { ok: false, refused: false, why: errorMessage(e) } }
   if (!r?.isError) return { ok: true }
   const why = r.content?.find((c) => typeof c?.text === 'string')?.text || `${tool} failed`
   return { ok: false, refused: isRefusal(why), why }
 }
 
 const ids = (covers: string[]): string => covers.join(', ')
-const thread = (r: PlannedReply): string => (r.threadPath ? `the thread on ${r.threadPath}${r.threadLine ? `:${r.threadLine}` : ''}` : `comment ${r.commentId}`)
+// The thread a reply goes to, as the preview and the posting log name it.
+export const replyThreadText = (r: PlannedReply): string => (r.threadPath ? `the thread on ${r.threadPath}${r.threadLine ? `:${r.threadLine}` : ''}` : `comment ${r.commentId}`)
 
 // Post run.plan exactly: re-read the PR and stop if its head moved; post the replies,
 // then the review (a pending review, its line comments, then submit with the event and
@@ -306,7 +305,7 @@ export async function postReview(io: Io, run: RunState): Promise<PostResult> {
     current = pr?.head?.sha
     if (typeof current !== 'string' || !current) throw new Error('the PR has no head commit')
   } catch (e) {
-    return stop(`Could not re-read ${run.handle} before posting: ${message(e)}. Nothing was posted.`)
+    return stop(`Could not re-read ${run.handle} before posting: ${errorMessage(e)}. Nothing was posted.`)
   }
   if (current !== head) return stop(MOVED_HEAD)
   log.push(`${run.handle} is still at ${head.slice(0, 7)}.`)
@@ -317,16 +316,16 @@ export async function postReview(io: Io, run: RunState): Promise<PostResult> {
     if (w.ok) {
       posted.push(...reply.covers)
       repliesPosted.push(reply)
-      log.push(`Replied on ${thread(reply)} for ${ids(reply.covers)}.`)
+      log.push(`Replied on ${replyThreadText(reply)} for ${ids(reply.covers)}.`)
       continue
     }
     if (!w.refused) {
       // It may have posted: it counts as posted, so it is never sent twice.
       const before = sofar()
       posted.push(...reply.covers)
-      return stop(`Posting stopped: GitHub did not confirm the reply for ${ids(reply.covers)} on ${thread(reply)} (${w.why}). It may have posted; check that thread. It will not be sent again. ${before} No review was submitted.`)
+      return stop(`Posting stopped: GitHub did not confirm the reply for ${ids(reply.covers)} on ${replyThreadText(reply)} (${w.why}). It may have posted; check that thread. It will not be sent again. ${before} No review was submitted.`)
     }
-    return stop(`Posting stopped: the reply for ${ids(reply.covers)} on ${thread(reply)} failed: ${w.why}. ${sofar()} No review was submitted.`)
+    return stop(`Posting stopped: the reply for ${ids(reply.covers)} on ${replyThreadText(reply)} failed: ${w.why}. ${sofar()} No review was submitted.`)
   }
 
   const event = submittedEvent(run)
