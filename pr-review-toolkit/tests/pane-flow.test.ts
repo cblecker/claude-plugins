@@ -110,6 +110,39 @@ test('a review goes from /review-pr to posted through the pane, with its own age
   await ui.unmount()
 })
 
+test('a review started before the GitHub server is up waits for it', async ($, on) => {
+  const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
+  const w = world(on, { model, github: { callsUntilUp: 2 } })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await $.command.run(REVIEW)
+  await clock.settle()
+  expect((await ui.find({ type: 'Progress' }))?.props.label).toBe('Waiting for the GitHub MCP server…')
+  await clock.advance(1000)
+  expect(w.spawns.length).toBe(0)
+  await clock.advance(1000)
+  await clock.settle()
+  expect(w.spawns.length).toBe(1)
+  await ui.unmount()
+})
+
+test('a GitHub server that needs sign-in fails the review at once; Try again starts a new one', async ($, on) => {
+  const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
+  const github = { callsUntilUp: 99, reason: 'auth' as const }
+  const w = world(on, { model, github })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await $.command.run(REVIEW)
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /The GitHub MCP server is not available: the server needs sign-in/ })).toBeDefined()
+  github.callsUntilUp = 0
+  await clock.advance(1000)
+  await ui.press({ key: 'try-again' })
+  await clock.settle()
+  expect(w.spawns.length).toBe(1)
+  await ui.unmount()
+})
+
 test('a lens that ends without a report is missing coverage, named on the board', async ($, on) => {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
   const w = world(on, { model: (p) => (p.includes('## Available lenses') ? '{"lenses":[{"name":"code-reviewer","rationale":"r"},{"name":"pr-test-analyzer","rationale":"t"}],"shape":{"fileCount":1,"additions":1,"deletions":0,"notableAreas":[]}}' : null) })

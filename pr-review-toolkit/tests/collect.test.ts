@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { git, pinRange, readEnvironment } from '../hooks/lib/git'
 import {
-  collectReviews, collectThreads, fetchPr, parseOwnerRepo, parseShortstat, prFromMergeConfig,
+  collectReviews, collectThreads, fetchPr, githubWait, parseOwnerRepo, parseShortstat, prFromMergeConfig,
   resolvePr, stripOriginCredentials, toReview, toThread,
 } from '../hooks/lib/github'
 import type { Io, McpResult, ProcResult } from '../hooks/lib/io'
@@ -207,7 +207,7 @@ test('collectThreads fails on a tool error, a throw, unparsable text, or the wro
     async () => textResult({}),
     async () => textResult({ threads: [thread('T1', 1)], pageInfo: pageInfo(false) }),
   ]
-  for (const mcp of cases) expect(await collectThreads(ioWith({ mcp }), ref)).toEqual({ threads: [], failed: true })
+  for (const mcp of cases) expect(await collectThreads(ioWith({ mcp }), ref)).toMatchObject({ threads: [], failed: true, reason: expect.any(String) })
 })
 
 test('collectThreads fails when a later page breaks, keeping the pages already read', async () => {
@@ -245,6 +245,19 @@ test('collectThreads stops at the page cap and reports failure', async () => {
   const out = await collectThreads(io, ref)
   expect(out.failed).toBe(true)
   expect(n).toBe(50)
+})
+
+test('a thread read that does not parse is tried again in smaller pages, and the log says what came back', async () => {
+  const logged: string[] = []
+  const sizes: unknown[] = []
+  const mcp = async (_tool: string, args: Record<string, unknown>): Promise<McpResult> => {
+    sizes.push(args.perPage)
+    return args.perPage === 100 ? textResult('Output too large') : textResult({ review_threads: [thread('T1', 1)], pageInfo: pageInfo(false) })
+  }
+  const out = await collectThreads(ioWith({ mcp }), ref, (t) => logged.push(t))
+  expect(out).toMatchObject({ failed: false, threads: [{ id: 'T1' }] })
+  expect(sizes).toEqual([100, 20])
+  expect(logged).toEqual(['pull_request_read get_review_comments (perPage 100) failed: the result was not JSON; blocks: text; 16 characters; starts "Output too large"'])
 })
 
 // ---- collectReviews ----
@@ -287,7 +300,7 @@ test('collectReviews fails on a tool error, a throw, unparsable text, or a non-l
     async () => textResult('null'),
     async () => textResult({ message: 'Not Found' }),
   ]
-  for (const mcp of cases) expect(await collectReviews(ioWith({ mcp }), ref, 'me')).toEqual({ reviews: [], failed: true })
+  for (const mcp of cases) expect(await collectReviews(ioWith({ mcp }), ref, 'me')).toMatchObject({ reviews: [], failed: true, reason: expect.any(String) })
 })
 
 test('collectReviews reports failure when the page cap cuts the list short', async () => {
@@ -336,6 +349,18 @@ test('fetchPr throws on a tool error and on an empty result', async () => {
   await expect(fetchPr(empty, ref)).rejects.toThrow('no pull request')
 })
 
+// ---- githubWait ----
+
+test('a run waits only for a GitHub server that is still connecting', () => {
+  const missing = 'pr-review-toolkit: $.mcp.call: no connected MCP tool "get_me" on a server named "plugin:github:github"'
+  const refused = (reason: string) => ({ isConnected: false, reason, message: `it is ${reason}` })
+  expect(githubWait(null, null, 0)).toBe('go')
+  expect(githubWait('Bad credentials', null, 0)).toBe('go')
+  for (const server of [null, refused('failed'), refused('unlisted')]) expect(githubWait(missing, server, 59000)).toBe('wait')
+  expect(githubWait(missing, refused('auth'), 0)).toEqual({ error: 'The GitHub MCP server is not available: it is auth' })
+  expect(githubWait(missing, null, 60000)).toMatchObject({ error: expect.stringContaining('did not connect within 60 seconds') })
+})
+
 // ---- resolvePr ----
 
 const env = (over: Partial<{ head: string; branch: string; origin: string; mergeConfig: string }> = {}) => ({
@@ -345,6 +370,10 @@ const env = (over: Partial<{ head: string; branch: string; origin: string; merge
 test('resolvePr takes the PR number from a gh-pr-checkout merge ref without calling GitHub', async () => {
   const out = await resolvePr(ioWith({}), env({ branch: 'pr-50', mergeConfig: 'branch.pr-50.merge refs/pull/50/head\n' }))
   expect(out).toEqual({ owner: 'o', repo: 'r', number: 50 })
+})
+
+test('resolvePr takes the PR number from a claude --worktree branch without calling GitHub', async () => {
+  expect(await resolvePr(ioWith({}), env({ branch: 'worktree-pr-50' }))).toEqual({ owner: 'o', repo: 'r', number: 50 })
 })
 
 test('resolvePr refuses a non-github origin without calling GitHub', async () => {

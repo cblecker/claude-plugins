@@ -1,4 +1,4 @@
-import type { Io } from './io'
+import type { Io, McpResult } from './io'
 import type { PrMeta, Review, ReviewState, Thread } from './types'
 import { errorMessage, stripHtmlComments } from './text'
 
@@ -34,6 +34,12 @@ export function prFromMergeConfig(config: string, branch: string): number | null
   return m ? Number(m[1]) : null
 }
 
+// The PR number from the branch `claude --worktree <pr-url>` makes (worktree-pr-N).
+export function prFromWorktreeBranch(branch: string): number | null {
+  const m = /^worktree-pr-(\d+)$/.exec(branch)
+  return m ? Number(m[1]) : null
+}
+
 export function parseShortstat(text: string): { fileCount: number; additions: number; deletions: number } {
   const n = (re: RegExp) => Number((re.exec(text) || [])[1] || 0)
   return { fileCount: n(/(\d+) files? changed/), additions: n(/(\d+) insertions?\(\+\)/), deletions: n(/(\d+) deletions?\(-\)/) }
@@ -49,16 +55,29 @@ export async function mcpJson(io: Io, tool: string, args: Record<string, unknown
   return JSON.parse(String(text || 'null'))
 }
 
+// What a run waiting for the GitHub MCP server does next, after a probe call: `error` is
+// what the call threw (null: it was answered), `server` what `$.mcp.connect` says of the
+// server. Only a server that is not connected is waited for; one that needs the person
+// stops the wait with its message. Any other error is for the review's own reads to report.
+export const GITHUB_WAIT_MS = 60000
+const NEEDS_PERSON = ['disabled', 'policy', 'auth', 'unapproved']
+export function githubWait(error: string | null, server: { isConnected: boolean; reason?: string; message?: string } | null, waitedMs: number): 'go' | 'wait' | { error: string } {
+  if (error === null || !/no connected MCP tool/i.test(error)) return 'go'
+  if (server && !server.isConnected && NEEDS_PERSON.includes(server.reason ?? '')) return { error: `The GitHub MCP server is not available: ${server.message || server.reason}` }
+  if (waitedMs >= GITHUB_WAIT_MS) return { error: `The GitHub MCP server did not connect within ${GITHUB_WAIT_MS / 1000} seconds. Check it with /mcp, then try again.` }
+  return 'wait'
+}
+
 // Find the PR this checkout belongs to: the branch's
-// merge key, then an exact head filter, then a scan of open PRs by head SHA, and the
-// first route that yields a candidate wins. Resolution only has to produce the right
+// merge key or its `claude --worktree` name, then an exact head filter, then a scan of open
+// PRs by head SHA, and the first route that yields a candidate wins. Resolution only has to produce the right
 // candidate, not prove it: the head filter's PRs are candidates whatever their SHA
 // (the caller's head-SHA check gives the precise "push or fetch" error), and only the
 // scan matches on `head.sha`. One candidate is the answer; several or none is an error.
 export async function resolvePr(io: Io, env: PrEnvironment): Promise<PrRef | { error: string }> {
   const or = parseOwnerRepo(env.origin)
   if (!or) return { error: `origin ${env.origin} is not a github.com repository` }
-  const fromConfig = prFromMergeConfig(env.mergeConfig, env.branch)
+  const fromConfig = prFromMergeConfig(env.mergeConfig, env.branch) ?? prFromWorktreeBranch(env.branch)
   if (fromConfig) return { ...or, number: fromConfig }
 
   const listOpen = async (extra: Record<string, unknown>): Promise<any[]> => {
@@ -146,34 +165,69 @@ export function toThread(raw: any): Thread | null {
   }
 }
 
+// A collection read's outcome: what was read, and why it failed when it did. `retry` marks
+// a failure a smaller page may get past (a failed call, a result that does not parse).
+type Failed = { failed: true; reason: string; retry?: true }
+type ReadOutcome = { failed: false; reason?: undefined } | Failed
+const PAGE_SIZE = 100
+const RETRY_PAGE_SIZE = 20
+
+// One page of a pull_request_read list. A page that fails says what the result held: its
+// block types and length in the reason, its first characters (PR text) only in the log.
+async function readPage(io: Io, args: Record<string, unknown>, isPage: (v: any) => boolean, log: (text: string) => void): Promise<{ page: any } | Failed> {
+  const failed = (reason: string, detail = ''): Failed => {
+    log(`pull_request_read ${String(args.method)} (perPage ${String(args.perPage)}) failed: ${reason}${detail}`)
+    return { failed: true, reason, retry: true }
+  }
+  let r: McpResult
+  try { r = await io.mcp('pull_request_read', args) } catch (e) { return failed(errorMessage(e)) }
+  const text = r?.content?.find((c) => typeof c?.text === 'string')?.text ?? ''
+  const held = `blocks: ${r?.content?.map((c) => c?.type).join(', ') || 'none'}; ${text.length} characters`
+  const start = `; starts ${JSON.stringify(text.slice(0, 200))}`
+  if (r?.isError) return failed(text.slice(0, 200) || 'tool error', `; ${held}`)
+  let page: any
+  try { page = JSON.parse(text) } catch { return failed(`the result was not JSON; ${held}`, start) }
+  return isPage(page) ? { page } : failed(`the result had an unexpected shape; ${held}`, start)
+}
+
+// A read tried again from its first page with smaller pages, when that may help; of two
+// failed reads, the one that got further is kept.
+async function withRetry<T extends ReadOutcome>(read: (perPage: number) => Promise<T>, size: (out: T) => number): Promise<T> {
+  const first = await read(PAGE_SIZE)
+  if (!first.failed || !first.retry) return first
+  const second = await read(RETRY_PAGE_SIZE)
+  return second.failed && size(second) < size(first) ? first : second
+}
+
 // Every review thread on the PR, following `pageInfo.endCursor` via `after`. A
 // tool error, unparsable result, a page without `review_threads`, or a thread
 // that carries fewer comments than its `total_count` is a failed read; a PR with
 // zero threads is a successful one. A failed read keeps the threads of the pages
 // already read: dropping them would hide real overlap.
-export async function collectThreads(io: Io, ref: PrRef): Promise<{ threads: Thread[]; failed: boolean }> {
-  const threads: Thread[] = []
-  try {
+export async function collectThreads(io: Io, ref: PrRef, log: (text: string) => void = () => {}): Promise<{ threads: Thread[] } & ReadOutcome> {
+  return withRetry(async (perPage): Promise<{ threads: Thread[] } & ReadOutcome> => {
+    const threads: Thread[] = []
     let after: string | undefined
     // A thread whose `total_count` exceeds the comments it carries was cut short:
     // the read goes on, but it is reported as incomplete.
     let truncated = false
     for (let i = 0; i < 50; i++) {
-      const page = await mcpJson(io, 'pull_request_read', { method: 'get_review_comments', owner: ref.owner, repo: ref.repo, pullNumber: ref.number, perPage: 100, ...(after ? { after } : {}) })
-      if (!Array.isArray(page?.review_threads)) return { threads, failed: true }
+      const read = await readPage(io, { method: 'get_review_comments', owner: ref.owner, repo: ref.repo, pullNumber: ref.number, perPage, ...(after ? { after } : {}) }, (p) => Array.isArray(p?.review_threads), log)
+      if ('failed' in read) return { threads, ...read }
+      const { page } = read
       for (const t of page.review_threads) {
         const th = toThread(t)
         if (th) threads.push(th)
         if (typeof t?.total_count === 'number' && t.total_count > (Array.isArray(t.comments) ? t.comments.length : 0)) truncated = true
       }
-      if (!page.pageInfo?.hasNextPage) return { threads, failed: truncated }
+      if (!page.pageInfo?.hasNextPage) return truncated ? { threads, failed: true, reason: 'a thread came back without all its comments' } : { threads, failed: false }
       const next = page.pageInfo.endCursor
       // A missing or repeated cursor would refetch the same page forever.
-      if (typeof next !== 'string' || !next || next === after) return { threads, failed: true }
+      if (typeof next !== 'string' || !next || next === after) return { threads, failed: true, reason: 'the next page could not be addressed' }
       after = next
     }
-    return { threads, failed: true }
-  } catch { return { threads, failed: true } }
+    return { threads, failed: true, reason: 'too many pages' }
+  }, (out) => out.threads.length)
 }
 
 // One get_reviews item -> Review (the author is `user.login`, copied verbatim).
@@ -190,17 +244,18 @@ export function toReview(raw: any): Review {
 // The reviews `login` submitted on the PR (exact login match; bots such as
 // `coderabbitai[bot]` never match), paging by number until a short page. With no
 // login there is nothing to look for.
-export async function collectReviews(io: Io, ref: PrRef, login: string): Promise<{ reviews: Review[]; failed: boolean }> {
+export async function collectReviews(io: Io, ref: PrRef, login: string, log: (text: string) => void = () => {}): Promise<{ reviews: Review[] } & ReadOutcome> {
   if (!login) return { reviews: [], failed: false }
-  // A page that fails keeps the pages read before it.
-  const reviews: Review[] = []
-  try {
-    for (let page = 1; page <= 20; page++) {
-      const list = await mcpJson(io, 'pull_request_read', { method: 'get_reviews', owner: ref.owner, repo: ref.repo, pullNumber: ref.number, perPage: 100, page })
-      if (!Array.isArray(list)) return { reviews, failed: true }
+  return withRetry(async (perPage): Promise<{ reviews: Review[] } & ReadOutcome> => {
+    // A page that fails keeps the pages read before it.
+    const reviews: Review[] = []
+    for (let page = 1; page <= 2000 / perPage; page++) {
+      const read = await readPage(io, { method: 'get_reviews', owner: ref.owner, repo: ref.repo, pullNumber: ref.number, perPage, page }, Array.isArray, log)
+      if ('failed' in read) return { reviews, ...read }
+      const list: any[] = read.page
       for (const r of list) { const rv = toReview(r); if (rv.author === login) reviews.push(rv) }
-      if (list.length < 100) return { reviews, failed: false }
+      if (list.length < perPage) return { reviews, failed: false }
     }
-    return { reviews, failed: true }
-  } catch { return { reviews, failed: true } }
+    return { reviews, failed: true, reason: 'too many pages' }
+  }, (out) => out.reviews.length)
 }

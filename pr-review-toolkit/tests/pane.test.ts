@@ -463,7 +463,7 @@ test('posting, done and failed views', () => {
     .toContain('⚠ Posting stopped: GitHub did not confirm the review submission (502); check the PR.')
   const failed = textOf(base({ stage: 'failed', error: 'Grouping failed' }))
   expect(failed).toContain('⚠ Review failed: Grouping failed')
-  expect(failed).toContain('Run /review-pr to start a new review.')
+  expect(failed).toContain('Try again')
 })
 
 test('the posting view says what to do if posting seems stuck', () => {
@@ -481,7 +481,7 @@ test('a cancelled run says it was cancelled, not that it failed', () => {
   const cancelled = textOf(base({ stage: 'failed', error: 'Cancelled' }))
   expect(cancelled).toContain('⚠ Review cancelled.')
   expect(cancelled).not.toContain('Review failed')
-  expect(cancelled).toContain('Run /review-pr to start a new review.')
+  expect(cancelled).toContain('Try again')
 })
 
 // Cancel (Task 16): offered wherever the run can still be abandoned, never while posting,

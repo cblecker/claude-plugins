@@ -144,6 +144,8 @@ export type RunState = {
   summary: ChangeSummary; scope: Scope
   lenses: { name: string; effort: string; rationale: string }[]; lensSource: 'selector' | 'all-lenses-fallback'
   threads: Thread[]; threadCollectionFailed: boolean; reviews: Review[]; reviewsCollectionFailed: boolean
+  // Why a failed collection failed.
+  threadsError?: string; reviewsError?: string
   followUp: FollowUpContext | null
   // Earlier findings on this PR (per-PR memory), read at prepare; memoryFailed when the
   // store could not be read.
@@ -173,6 +175,8 @@ export type RunState = {
   readOnly?: string
   // "Review everything": prepared as a full review whatever a follow-up would do.
   fullReview?: true
+  // While preparing: the GitHub MCP server is not connected yet, and the run waits for it.
+  waitingForGithub?: true
 }
 // The resume pointer kept with the conversation: which run, and where its record is.
 export type ResumePointer = { v: 3; runId: string; recordDir: string }

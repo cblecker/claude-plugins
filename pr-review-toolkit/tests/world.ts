@@ -72,7 +72,9 @@ export type World = {
 // made while its `current` is set (a synthesis that is still being built); `calls` counts
 // the model calls made. `model` answers a call by its prompt and model; a throw is the engine
 // refusing to send it. `readOnly.current` refuses every write and removal in the data folder.
-export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string, model: string) => string | null; readOnly?: { current: boolean } } = {}): World {
+// `github`: its MCP server throws as an unconnected one for that many calls, `$.mcp.connect`
+// answering `reason`.
+export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string, model: string) => string | null; readOnly?: { current: boolean }; github?: { callsUntilUp: number; reason?: 'failed' | 'auth' } } = {}): World {
   const w: World = {
     opened: [], writes: [], prompts: [], logged: [], toasts: [], notified: [], renamed: [], models: [], spawns: [], ended: {}, stopped: [], types: [], viewed: [], files: {},
     agent: (tail) => { const s = w.spawns.filter((x) => x.name.endsWith('-' + tail)).at(-1); if (!s) throw new Error('no agent ' + tail); return s.agentId },
@@ -84,11 +86,13 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
     return { value: GIT[key]! }
   })
   on('mcp.call', async (_$, e) => {
+    if (opts.github && opts.github.callsUntilUp-- > 0) return { deny: `no connected MCP tool "${e.tool}" on a server named "${e.server}"` }
     const key = typeof e.args.method === 'string' ? `${e.tool}:${e.args.method}` : e.tool
     if (!(key in GITHUB)) throw new Error('unexpected tool ' + key)
     if (WRITES.includes(key)) { w.writes.push({ key, args: e.args }); await opts.hold }
     return { value: { content: [{ type: 'text' as const, text: JSON.stringify(GITHUB[key]) }], isError: false } }
   })
+  on('mcp.connect', async (_$, e) => ({ value: opts.github && opts.github.callsUntilUp > 0 ? { isConnected: false as const, reason: opts.github.reason ?? 'failed', message: 'the server needs sign-in' } : { isConnected: true as const, server: e.server } }))
   const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
   on('model.complete', async (_$, e) => {
     if (opts.holdModel) opts.holdModel.calls = (opts.holdModel.calls ?? 0) + 1

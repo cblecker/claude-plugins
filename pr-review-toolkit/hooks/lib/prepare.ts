@@ -7,7 +7,7 @@ import { computeDelta, deltaFiles, detectFollowUp, followUpLogin, prPaths } from
 import { memoryKey } from './memory'
 import type { PrMemory } from './memory'
 import { inFlightError, newRunId } from './cleanup'
-import { REVIEWS_FAILED, REVIEWS_PARTIAL, THREADS_FAILED, THREADS_PARTIAL } from './warnings'
+import { reviewsWarning, threadsWarning } from './warnings'
 import { errorMessage } from './text'
 
 
@@ -33,8 +33,9 @@ async function readLogin(io: Io): Promise<string | null> {
 }
 
 // How a run is prepared: whether a follow-up reviews only what changed (deltaFirst, off
-// for "Review everything"), and how to read the PR's memory (absent: none kept).
-export type PrepareOptions = { deltaFirst: boolean; recall?: (key: string) => Promise<PrMemory | null | 'failed'> }
+// for "Review everything"), how to read the PR's memory (absent: none kept), and where the
+// detail of a failed read goes.
+export type PrepareOptions = { deltaFirst: boolean; recall?: (key: string) => Promise<PrMemory | null | 'failed'>; log?: (text: string) => void }
 
 const BASELINE_MISSING = 'The commit you last reviewed is not available, so this is a full review.'
 
@@ -91,12 +92,12 @@ export async function prepareReview(io: Io, existing: RunState | null, start: { 
   const reviewerLogin = login ?? ''
   // The reviewer's reviews serve follow-up only, so they are read only when there can be one.
   const [threadRead, reviewRead] = await Promise.all([
-    collectThreads(io, ref),
-    collectReviews(io, ref, followUpLogin(reviewerLogin, pr.author)),
+    collectThreads(io, ref, opts.log),
+    collectReviews(io, ref, followUpLogin(reviewerLogin, pr.author), opts.log),
   ])
   // A partial read (page cap, stuck cursor, a cut thread) keeps what it got.
-  if (threadRead.failed) warnings.push(threadRead.threads.length ? THREADS_PARTIAL : THREADS_FAILED)
-  if (reviewRead.failed) warnings.push(reviewRead.reviews.length ? REVIEWS_PARTIAL : REVIEWS_FAILED)
+  if (threadRead.failed) warnings.push(threadsWarning(threadRead.threads.length, threadRead.reason))
+  if (reviewRead.failed) warnings.push(reviewsWarning(reviewRead.reviews.length, reviewRead.reason))
 
   // Memory: earlier findings on this PR, and the head of the last run the person acted in.
   const memory = opts.recall ? await opts.recall(memoryKey(ref)).catch(() => 'failed' as const) : null
@@ -136,6 +137,7 @@ export async function prepareReview(io: Io, existing: RunState | null, start: { 
       lenses: [], lensSource: 'selector',
       threads: threadRead.threads, threadCollectionFailed: threadRead.failed,
       reviews: reviewRead.reviews, reviewsCollectionFailed: reviewRead.failed,
+      ...(threadRead.reason ? { threadsError: threadRead.reason } : {}), ...(reviewRead.reason ? { reviewsError: reviewRead.reason } : {}),
       followUp,
       prior: remembered?.findings ?? [], ...(memory === 'failed' ? { memoryFailed: true } : {}),
       slots: {}, candidates: {}, nextCandidate: 1, positives: {}, verdicts: null, groups: [], dismissed: [],

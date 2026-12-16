@@ -1,7 +1,8 @@
 import { LENS_NAMES } from './roster'
 
 // JSON schemas for the structured model calls. Every object closes with
-// `additionalProperties: false`, which the API requires of a schema it applies.
+// `additionalProperties: false`, which the API requires of a schema it applies; it refuses
+// one with a numeric or string bound (`minimum`, `maxLength`), so ranges are checked in code.
 
 export const SELECTION_SCHEMA = {
   type: 'object',
@@ -18,7 +19,7 @@ export const SELECTION_SCHEMA = {
     shape: {
       type: 'object', additionalProperties: false, required: ['fileCount', 'additions', 'deletions', 'notableAreas'],
       properties: {
-        fileCount: { type: 'integer', minimum: 0 }, additions: { type: 'integer', minimum: 0 }, deletions: { type: 'integer', minimum: 0 },
+        fileCount: { type: 'integer' }, additions: { type: 'integer' }, deletions: { type: 'integer' },
         notableAreas: { type: 'array', items: { type: 'string' } },
       },
     },
@@ -46,6 +47,6 @@ export const GROUPING_SCHEMA = {
         },
       },
     },
-    keepPositives: { type: 'array', items: { type: 'integer', minimum: 0 } },
+    keepPositives: { type: 'array', items: { type: 'integer' } },
   },
 }

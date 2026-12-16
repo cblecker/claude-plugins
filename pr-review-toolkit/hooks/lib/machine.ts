@@ -66,7 +66,7 @@ export function begin(cur: RunState | null, runId: string, now: number, full = f
 export function prepared(cur: RunState | null, runId: string, out: { run: RunState } | { error: string }): Step {
   if (!same(cur, runId) || cur.stage !== 'preparing') return keep(cur)
   if ('error' in out) return keep({ ...cur, stage: 'failed', error: out.error })
-  return { run: { ...out.run, runId, startedAt: cur.startedAt, stage: 'selecting' }, effects: [{ kind: 'select' }] }
+  return { run: { ...out.run, runId, startedAt: cur.startedAt, stage: 'selecting', ...(cur.fullReview ? { fullReview: true as const } : {}) }, effects: [{ kind: 'select' }] }
 }
 
 // The lenses chosen: one finder slot each, and the verifier on a follow-up.

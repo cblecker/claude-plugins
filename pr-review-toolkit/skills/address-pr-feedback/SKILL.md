@@ -4,7 +4,7 @@ description: >-
   Systematically collect, analyze, score, and address pull request review
   feedback, then post reply comments
 disable-model-invocation: true
-argument-hint: '[--interactive]'
+argument-hint: '[PR number or URL | --interactive]'
 ---
 
 # Address PR Feedback
@@ -51,22 +51,9 @@ Check if the argument contains `--interactive`. If it does, use the
 
 ### Auto-Fetch Path (Default)
 
-1. **Detect PR from current branch:**
-   - Run `git remote get-url origin` and extract owner/repo (strip protocol
-     prefix, `.git` suffix, and hosting domain)
-   - Run `git branch --show-current` to get the branch name
-   - Determine if this is a fork workflow:
-     - Run `git remote get-url upstream 2>/dev/null` — if it succeeds, this is a
-       fork workflow; extract the upstream owner/repo
-   - Find the open PR:
-     - Fork workflow: use `list_pull_requests` with `state: "open"` and
-       `head: "<fork-owner>:<branch>"`, scoped to the upstream owner/repo
-     - Non-fork workflow: use `list_pull_requests` with `state: "open"` and
-       `head: "<owner>:<branch>"`, scoped to the owner/repo
-   - If no PR found, display: "Error: No open PR found for branch `<branch>`.
-     Push and open a PR first, or use `--interactive` to paste feedback
-     manually."
-   - Stop execution if no PR found
+1. **Detect the PR** from the arguments (a PR number or URL) or the current
+   branch, following [references/detect-pr.md](references/detect-pr.md). Stop
+   execution if it finds none.
 
 2. **Fetch all comments** using `pull_request_read` on the found PR:
    - `get_reviews` — review bodies and review events

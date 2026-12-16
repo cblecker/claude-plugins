@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { buildBoard } from '../hooks/lib/board'
 import { prepareReview, scaleOf } from '../hooks/lib/prepare'
 import type { CompleteResult, Io, McpResult, ProcResult } from '../hooks/lib/io'
 import type { RunState } from '../hooks/lib/types'
@@ -95,8 +96,8 @@ async function failure(w: ReturnType<typeof world>, existing: RunState | null = 
   return out.error
 }
 
-const THREADS_FAILED = 'Existing review threads could not be collected, so overlap classification and verdicts on your earlier threads are unavailable, and recommended findings may duplicate existing comments.'
-const REVIEWS_FAILED = 'Your submitted reviews could not be read, so asks made only in a review summary are not checked.'
+const THREADS_FAILED = 'Existing review threads could not be collected (boom), so overlap classification and verdicts on your earlier threads are unavailable, and recommended findings may duplicate existing comments.'
+const REVIEWS_FAILED = 'Your submitted reviews could not be read (boom), so asks made only in a review summary are not checked.'
 
 // ---- the happy path ----
 
@@ -239,6 +240,8 @@ test('threads that could not be read at all are flagged and warned', async () =>
   expect(run.threads).toEqual([])
   expect(run.threadCollectionFailed).toBe(true)
   expect(run.warnings).toEqual([THREADS_FAILED])
+  // The board names the same reason, once.
+  expect(buildBoard(run, []).reviewMeta.warnings).toEqual([THREADS_FAILED])
 })
 
 test('a partial thread read keeps the threads it got and warns', async () => {
@@ -250,7 +253,7 @@ test('a partial thread read keeps the threads it got and warns', async () => {
   const run = await prepared({ mcp: { 'pull_request_read:get_review_comments': page } })
   expect(run.threads.map((t) => t.id)).toEqual(['T1'])
   expect(run.threadCollectionFailed).toBe(true)
-  expect(run.warnings).toEqual(['Review threads may be incomplete.'])
+  expect(run.warnings).toEqual(['Review threads may be incomplete (a thread came back without all its comments).'])
 })
 
 test('reviews that could not be read at all are flagged and warned', async () => {
@@ -268,7 +271,7 @@ test('a partial reviews read keeps the reviews it got and warns', async () => {
   const run = await prepared({ mcp: { 'pull_request_read:get_reviews': fullPage } })
   expect(run.reviews.length).toBe(20)
   expect(run.reviewsCollectionFailed).toBe(true)
-  expect(run.warnings).toEqual(['Your earlier reviews could not be read completely.'])
+  expect(run.warnings).toEqual(['Your earlier reviews could not be read completely (too many pages).'])
 })
 
 // ---- follow-up ----
