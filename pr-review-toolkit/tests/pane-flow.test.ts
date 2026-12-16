@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { PANE, world, WRITES } from './world'
+import { HEAD, PANE, world, WRITES } from './world'
 
 // One review through the real hooks and the plugin's own state, the engine answered
 // beneath the plugin (tests/world.ts): /review-pr prepares and selects in code, the lens
@@ -43,6 +43,7 @@ test('a review goes from /review-pr to posted through the pane, with its own age
   expect(w.spawns.map((s) => s.subagentType)).toEqual(['pr-review-toolkit:lens-code-reviewer'])
   expect(w.spawns[0]!.name).toMatch(/^prt-r[0-9a-z]+-lens-code-reviewer$/)
   expect(w.spawns[0]!.prompt).toContain('## The change')
+  expect(w.spawns[0]!.prompt).not.toContain('REVIEW.md')
   expect(w.spawns[0]!.cwd).toBe('/w')
   expect(await shows(/^Running 1 lens… 0 of 1$/)).toBe(true)
   const lens = w.agent('lens-code-reviewer')
@@ -56,6 +57,7 @@ test('a review goes from /review-pr to posted through the pane, with its own age
     { path: 'b.go', line: 4, quote: '_ = os.ReadFile(p)', severity: 'important', title: 'Error is swallowed', claim: 'The read error is dropped', failureScenario: 'a missing file loads as empty', wrongIf: 'an empty config is valid' },
   ], positiveObservations: ['Clear names'] } as Parameters<typeof $.tool.call>[0])
   expect(deposit.result).toMatch(/^accepted/)
+  expect(deposit.isEnd).toBe(true)
   // Its report never reaches the conversation.
   expect(await $.agent.report({ agentId: lens, subagentType: 'pr-review-toolkit:lens-code-reviewer', provider: { plugin: 'pr-review-toolkit', tier: 'user' }, status: 'completed', text: 'done' } as Parameters<typeof $.agent.report>[0])).toMatchObject({ consumed: expect.any(String) })
 
@@ -231,6 +233,7 @@ test('a failed challenge says why: the reason, the rejected report and the last 
   const refuter = w.agent('refuter-1')
   const rejected = await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_refutation', agentId: refuter, verdicts: [{ id: 'F1', verdict: 'survived' }] } as Parameters<typeof $.tool.call>[0])
   expect(rejected.result).toMatch(/^rejected: /)
+  expect(rejected.isEnd).toBeUndefined()
   await $.agent.report({ agentId: refuter, subagentType: 'pr-review-toolkit:refuter', provider: { plugin: 'pr-review-toolkit', tier: 'user' }, status: 'failed', text: 'I could not read b.go' } as Parameters<typeof $.agent.report>[0])
   w.ended[refuter] = 'failed'
   await $.turn.complete(turnEnd(refuter, 'error'))
@@ -488,6 +491,46 @@ test('chat sets the review body in the preview, and Post sends it', async ($, on
   await ui.press({ key: 'post' })
   expect(w.writes.at(-1)).toMatchObject({ key: 'pull_request_review_write:submit_pending', args: { event: 'COMMENT', body: '/hold' } })
   await ui.unmount()
+})
+
+test('the head moves after the preview opened: Post stops, and posts on the reviewed commit once that is chosen', async ($, on) => {
+  const head = { current: HEAD }
+  const { clock, w, ui } = await toPreview($, on, {}, { head })
+  head.current = 'c'.repeat(40)
+  await ui.press({ key: 'post' })
+  await clock.settle()
+  expect(w.writes).toEqual([])
+  expect(await ui.find({ key: 'post' })).toBeUndefined()
+  await ui.press({ key: `post-past-${head.current}` })
+  await ui.press({ key: 'post' })
+  await clock.settle()
+  expect(w.writes.map((x) => x.key)).toEqual(WRITES)
+  expect(w.writes[0]!.args.commitID).toBe(HEAD)
+  await ui.unmount()
+})
+
+test('a head that moved while the session was away is noticed as the board comes back', async ($, on) => {
+  const head = { current: HEAD, unfetchable: true }
+  const { clock, ui } = await toBoardAndEnd($, on, () => {}, { head })
+  head.current = 'c'.repeat(40)
+  await $.session.start(START)
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /The PR head moved to ccccccc .*could not be read/ })).toBeDefined()
+  // A fetch that failed can be tried again in place.
+  head.unfetchable = false
+  await ui.press({ key: 'check-head' })
+  expect(await ui.find({ type: 'Text', text: /The PR head moved to ccccccc .*You can still draft/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the repository\'s REVIEW.md reaches code-reviewer only', async ($, on) => {
+  const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
+  const w = world(on, { reviewMd: 'Flag every new global.' })
+  await $.session.start(START)
+  await $.command.run(REVIEW)
+  await clock.settle()
+  expect(w.spawns.length).toBeGreaterThan(1)
+  expect(w.spawns.filter((s) => s.prompt.includes('Flag every new global.')).map((s) => s.subagentType)).toEqual(['pr-review-toolkit:lens-code-reviewer'])
 })
 
 test('the body input saves and clears the review body', async ($, on) => {

@@ -139,6 +139,10 @@ export type PriorFinding = {
   // The run and board id that last wrote it, so later writes of that run update it.
   runId?: string; groupId?: string
 }
+// The PR's head moved past the reviewed commit, to `sha`. Not rewritten: the reviewed commit
+// is still in the branch, and `changed` names the PR's files that differ since it. `unread`:
+// why git could not tell.
+export type HeadMoved = { sha: string; rewritten: true } | { sha: string; rewritten: false; changed: string[] } | { sha: string; unread: string }
 export type RunState = {
   v: 3; runId: string; handle: string; stage: Stage; error?: string; warnings: string[]; startedAt: number
   pr: PrMeta; checkoutPath: string; mergeBase: string; baseAheadCount: number; reviewerLogin: string
@@ -172,6 +176,9 @@ export type RunState = {
   replyOnThread?: string[]
   // Review body text of the person's own, about no item: it opens the review body.
   bodyNote?: string
+  headMoved?: HeadMoved
+  // The moved head the person chose to post past, on the reviewed commit.
+  postPast?: string
   // What chat set (update_review) and the person has not confirmed in the pane.
   fromChat?: { event?: true; body?: true }
   // Where this run's record is written (the plugin data folder); absent when it is not.

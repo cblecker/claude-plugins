@@ -6,7 +6,7 @@ import { inFlight, isOnBoard } from './types'
 import { replyTarget, rulesBlock, selectedItem, SET_DRAFTS_RETRY } from './drafting'
 import { orderedCandidates } from './synthesis'
 import { totals } from './record'
-import { hasReviewContent, planPosting, postingBlockers, replyThreadText, reviewCovers, submittedEvent } from './posting'
+import { hasReviewContent, MOVED_HEAD, planPosting, postingBlockers, postPastBlocker, replyThreadText, reviewCovers, submittedEvent } from './posting'
 import { clean, cutAt, oneLine } from './text'
 import { challengeFailure } from './machine'
 import type { ChallengeFailure } from './machine'
@@ -439,6 +439,23 @@ function challengeControl(run: RunState, item: BoardItem): ViewNode | null {
 // a note with the run's details.
 const mergeConflict = (run: RunState): ViewNode | null =>
   run.pr.mergeableState === 'dirty' ? warn(`This PR has merge conflicts with ${run.pr.baseRef}.`) : null
+// The PR's head moved since the review: what that leaves, and in the preview the choice to
+// post anyway, on the reviewed commit. The key names the head shown, so a press accepts no other.
+const POST_PAST = 'post-past-'
+function headNotes(run: RunState): ViewNode[] {
+  const moved = run.headMoved
+  if (!moved || run.readOnly) return []
+  const reviewed = run.pr.headSha.slice(0, 7)
+  const blocker = postPastBlocker(run)
+  const accepted = run.postPast === moved.sha
+  const says = blocker ?? (run.stage !== 'preview' ? 'You can still draft; the preview offers what can be posted.'
+    : (accepted ? `The review posts on ${reviewed}.` : `It can still post on ${reviewed}.`) + (run.event === 'APPROVE' ? ' The newer commits were not reviewed.' : ''))
+  return [
+    warn(`The PR head moved to ${moved.sha.slice(0, 7)} since this review of ${reviewed}. ${says}`),
+    ...(run.stage === 'preview' && !blocker && !accepted ? [deliberate(POST_PAST + moved.sha, 'Post on the reviewed commit')] : []),
+    ...('unread' in moved ? [deliberate('check-head', 'Check the PR head again')] : []),
+  ]
+}
 function mergeNotes(run: RunState): ViewNode[] {
   const out: ViewNode[] = []
   const state = run.pr.mergeableState
@@ -611,6 +628,7 @@ function boardView(run: RunState, opts: Required<ViewOptions>): ViewNode {
     ], { flexWrap: 'wrap', gap: 2 }),
     opts.focused ? null : dim('Focus the pane (ctrl+x tab) to use its keys.'),
     ...presetLines(run),
+    ...headNotes(run),
     scrolling([
       mergeConflict(run),
       ...board.reviewMeta.warnings.map(warn),
@@ -740,6 +758,7 @@ function previewView(run: RunState, opts: Required<ViewOptions>): ViewNode {
       run.fromChat?.event ? text(`Event ${FROM_CHAT}`, { color: 'warning' }) : null,
     ], { flexWrap: 'wrap', gap: 2 }),
     caveat ? warn(caveat) : null,
+    ...headNotes(run),
     line(tallySpans(run), ' · '),
     repliesAlone ? dim('Thread replies post on their own; no review event is submitted.') : null,
     row([
@@ -933,6 +952,13 @@ export function setEvent(run: RunState | null, event: ReviewEvent): RunState | n
   return { ...unmarked(run, 'event'), event }
 }
 
+// Post on the reviewed commit, past the moved head `sha`. It posts nothing itself.
+export function acceptHead(run: RunState | null, sha: string): RunState | null {
+  if (!run || run.stage !== 'preview' || run.headMoved?.sha !== sha || postPastBlocker(run)) return run
+  const { error, ...rest } = run
+  return { ...rest, postPast: sha, ...(error && error !== MOVED_HEAD ? { error } : {}) }
+}
+
 // The review body's own text, set in the preview's input or from chat; empty clears it. On
 // a preview the plan is then stale (needsPlan), and the caller rebuilds it.
 export const noteText = (value: string): string => clean(value).trim()
@@ -1007,6 +1033,7 @@ export function applyKey(run: RunState | null, key: string): RunState | null {
   if (key.startsWith('demote-')) return demoteItem(run, id('demote-'))
   if (key.startsWith('dismiss-')) return dismissItem(run, id('dismiss-'))
   if (key.startsWith('restore-')) return restoreItem(run, id('restore-'))
+  if (key.startsWith(POST_PAST)) return acceptHead(run, id(POST_PAST))
   if (key.startsWith('more-')) return toggleDetails(run, id('more-'))
   switch (key) {
     case 'too-picky': return tooPickyRun(run)

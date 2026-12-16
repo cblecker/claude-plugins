@@ -7,7 +7,7 @@ import type { Draft, PostingPlan, RunState } from '../hooks/lib/types'
 
 const HEAD = 'abc1234'
 const MB = 'b'.repeat(40)
-const MOVED = 'The PR head moved since the review; re-run on the new head.'
+const MOVED = 'The PR head moved, so nothing was posted.'
 
 // F1 and F2 are line findings in a.go; F3 overlaps thread 7 (resolved); P1 is the follow-up
 // item on thread 9 (resolution unknown); F4 overlaps thread 9 too and P1 is its follow-up item.
@@ -289,8 +289,31 @@ test('a refused file comment deletes the pending review and suggests the review 
 test('a moved head stops posting before any write', async () => {
   const g = github({ 'pull_request_read:get': { head: { sha: 'fff9999' } } })
   const out = await postReview(g.io, planned([lineIn, merged]))
-  expect(out).toEqual({ posted: [], error: MOVED, log: expect.any(Array), finished: false })
+  expect(out).toEqual({ posted: [], error: MOVED, log: expect.any(Array), finished: false, headMoved: { sha: 'fff9999', unread: 'unexpected git' } })
   expect(g.keys()).toEqual(['pull_request_read:get'])
+  // The preview learns where the head went.
+  const claimed = { ...planned([lineIn, merged]), stage: 'posting' as const }
+  expect(finishPosting(claimed, claimed, out)).toMatchObject({ stage: 'preview', error: MOVED, headMoved: out.headMoved })
+})
+
+test('past a moved head the review posts on the reviewed commit once that head is accepted, and no other', async () => {
+  const moved = { headMoved: { sha: 'fff9999', rewritten: false as const, changed: ['c.go'] } }
+  const blocked = ['The PR head moved since this review; see the warning in the preview.']
+  expect(postingBlockers(planned([lineIn], undefined, moved))).toEqual(blocked)
+  expect(postingBlockers(planned([lineIn], undefined, { ...moved, postPast: 'eee8888' }))).toEqual(blocked)
+  const run = planned([lineIn], undefined, { ...moved, postPast: 'fff9999' })
+  expect(postingBlockers(run)).toEqual([])
+  // A comment on a file the new commits changed would land on the wrong line; a body draft has no line.
+  const changed = { postPast: 'fff9999', headMoved: { ...moved.headMoved, changed: ['a.go'] } }
+  expect(postingBlockers(planned([lineIn], undefined, changed))).toEqual(blocked)
+  expect(postingBlockers(planned([{ id: 'F1', kind: 'body', body: 'b' }], undefined, changed))).toEqual([])
+
+  const g = github({ 'pull_request_read:get': { head: { sha: 'fff9999' } } })
+  expect((await postReview(g.io, run)).posted).toEqual(['F1'])
+  expect(g.call('pull_request_review_write:create')!.args.commitID).toBe(HEAD)
+  const again = github({ 'pull_request_read:get': { head: { sha: 'ddd7777' } } })
+  expect((await postReview(again.io, run)).headMoved?.sha).toBe('ddd7777')
+  expect(wrote(again.keys())).toEqual([])
 })
 
 test('a PR that cannot be re-read stops posting before any write', async () => {
