@@ -1,6 +1,7 @@
 import type { BoardSection, ReviewEvent, RunState } from './types'
 import { isOnBoard, isWorking } from './types'
 import { findItem } from './board'
+import { BODY_MAX } from './posting'
 import { demoteItem, dismissItem, eventAllowed, noteText, previewWithoutDrafts, promoteItem, restoreItem, selectable, setBodyNote, startDrafting, toggleSelect } from './pane'
 
 // update_review: the review changed from chat, by the rules of the pane's own controls.
@@ -25,7 +26,6 @@ const MOVES: Move[] = [
   { key: 'dismiss', from: ['recommendedToPost', 'discussionOnly'], onPosted: false, apply: dismissItem, done: 'dismissed to Not posting' },
 ]
 const SECTION_WORDS: Record<BoardSection, string> = { recommendedToPost: 'Recommended', discussionOnly: 'Other findings', alreadyCovered: 'Not posting', discarded: 'Not posting' }
-const BODY_MAX = 65536
 const EVENTS: readonly string[] = ['COMMENT', 'REQUEST_CHANGES', 'APPROVE']
 
 // Why nothing of the review can change now, or null.

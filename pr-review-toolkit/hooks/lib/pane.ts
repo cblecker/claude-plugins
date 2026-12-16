@@ -571,6 +571,7 @@ function findingItem(run: RunState, item: BoardItem, placement: Placement, cover
 }
 
 const FROM_CHAT = 'set from chat'
+const CLEARED = 'cleared from chat'
 const fromChatSpan = (set?: true): Span | null => (set ? span(`(${FROM_CHAT})`, { color: 'warning' }) : null)
 
 // The review event and body text chosen before the preview, so neither first shows there.
@@ -578,6 +579,7 @@ function presetLines(run: RunState): ViewNode[] {
   const out: ViewNode[] = []
   if (run.event) out.push(line([span('Review event:'), span(EVENT_WORDS[run.event], EVENT_STYLE[run.event]), fromChatSpan(run.fromChat?.event)]))
   if (run.bodyNote) out.push(line([span('Review body:'), span(run.bodyNote), fromChatSpan(run.fromChat?.body)], ' ', { maxLines: 3 }))
+  else if (run.fromChat?.body) out.push(line([span('Review body:'), span(`(${CLEARED})`, { color: 'warning' })]))
   return out
 }
 
@@ -771,7 +773,7 @@ function previewView(run: RunState, opts: Required<ViewOptions>): ViewNode {
         plan.body.trim()
           ? column([dim(bodyHeader(plan, posted(plan.bodyCovers))), column([text(plan.body)], { paddingLeft: 2 })])
           : dim('None.'),
-        run.fromChat?.body ? text(`Body text ${FROM_CHAT}`, { color: 'warning' }) : null,
+        run.fromChat?.body ? text(`Body text ${run.bodyNote ? FROM_CHAT : CLEARED}`, { color: 'warning' }) : null,
         input(BODY_KEY, 'Review body:', 'text of your own to open the review body', 'save', { rows: 3, ...(run.bodyNote ? { value: run.bodyNote } : {}) }),
         ...plan.moved.map((m) => dim(m.reason === 'outside-diff'
           ? `${m.id}: ${m.path}:${m.line} is outside the PR diff, so it posts ${m.to === 'file' ? 'as a file comment' : 'in the review body'}.`
@@ -939,8 +941,7 @@ export function setBodyNote(run: RunState | null, value: string, by: 'pane' | 'c
   const note = noteText(value)
   if (note === (run.bodyNote ?? '') && !(by === 'pane' && run.fromChat?.body)) return run
   const { bodyNote: _old, ...rest } = unmarked(run, 'body')
-  if (!note) return rest
-  return { ...rest, bodyNote: note, ...(by === 'chat' ? { fromChat: { ...rest.fromChat, body: true as const } } : {}) }
+  return { ...rest, ...(note ? { bodyNote: note } : {}), ...(by === 'chat' ? { fromChat: { ...rest.fromChat, body: true as const } } : {}) }
 }
 
 // Edit: back to the board, the drafts and plan dropped (a late set_drafts is then refused);

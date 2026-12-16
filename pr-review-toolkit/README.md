@@ -225,8 +225,8 @@ Reword sends your instruction to Claude; Edit returns to the board.
 The **Review body** field holds text of your own that is about no one finding,
 such as `/hold`. It opens the review body, on an approval too; Enter saves it,
 Shift+Enter starts a new line, and saving it empty clears it. An event or body
-text that came from chat is marked "set from chat" until you press an event
-button or save the field.
+text that came from chat is marked "set from chat" (or "cleared from chat")
+until you press an event button or save the field.
 
 **Post.** **Post this review** is the sole approval and has no single-key
 shortcut. It posts the preview you were looking at, and refuses if it changed

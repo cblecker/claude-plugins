@@ -184,12 +184,16 @@ export function submittedEvent(run: RunState): ReviewEvent | null {
   return run.event === 'APPROVE' ? 'APPROVE' : null
 }
 
+// GitHub's limit on a review body, in characters.
+export const BODY_MAX = 65536
+
 // What stops this plan from posting, whatever the stage.
 function planBlockers(run: RunState): string[] {
   const plan = run.plan
   if (!plan) return ['No drafts are ready to post; draft the selected items first.']
   if (plan.headSha !== run.pr.headSha || plan.mergeBase !== run.mergeBase) return ['The drafts were checked against another head or range; draft them again.']
   if (plan.bodyNote !== run.bodyNote) return ['The review body changed since this preview was built; go back to the board and preview it again.']
+  if (plan.body.length > BODY_MAX) return [`The review body is ${plan.body.length} characters and GitHub takes at most ${BODY_MAX}; shorten it.`]
   const isPosted = (covers: string[]): boolean => covers.some((id) => run.posted.includes(id))
   const entries = [...plan.replies.map((r) => r.covers), ...plan.lineComments.map((c) => c.covers), ...(plan.bodyCovers.length ? [plan.bodyCovers] : [])]
   // A body note, or an approval without review text, carries no ids: when the replies

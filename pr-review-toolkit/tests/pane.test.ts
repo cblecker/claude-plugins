@@ -455,6 +455,9 @@ test('the board shows an event and body text set before the preview', () => {
   expect(t).toContain('Review event: Approve (set from chat)')
   expect(t).toContain('Review body: /hold')
   expect(textOf(onBoard())).not.toMatch(/Review (event|body):/)
+  // Text chat cleared is said too, there and in the preview.
+  expect(textOf(onBoard({ fromChat: { body: true } }))).toContain('Review body: (cleared from chat)')
+  expect(textOf(onPreview({ fromChat: { body: true } }))).toContain('Body text cleared from chat')
 })
 
 test('a preselected approval survives going back from drafting', () => {

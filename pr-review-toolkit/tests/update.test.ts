@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { updateAnswer, updateReview } from '../hooks/lib/update'
+import { setBodyNote } from '../hooks/lib/pane'
 import { planPosting } from '../hooks/lib/posting'
 import type { Board, RunState, Stage } from '../hooks/lib/types'
 import { runOf } from './fixtures'
@@ -43,12 +44,13 @@ test('a refused change says why, and the others still apply', () => {
   expect(updateAnswer(out)).toMatch(/^Changed:\n- body: set\nRefused:\n- restore F1/)
 })
 
-test('the event and body carry chat\'s mark; clearing the body takes its mark', () => {
+test('the event and body carry chat\'s mark; so does clearing the body, until the pane saves it', () => {
   const set = updateReview(onBoard(), { event: 'APPROVE', body: ' /hold\r\nuntil Monday \n' }).run!
   expect(set).toMatchObject({ event: 'APPROVE', bodyNote: '/hold\nuntil Monday', fromChat: { event: true, body: true } })
   const cleared = updateReview(set, { body: '' }).run!
   expect(cleared.bodyNote).toBeUndefined()
-  expect(cleared.fromChat).toEqual({ event: true })
+  expect(cleared.fromChat).toEqual({ event: true, body: true })
+  expect(setBodyNote(cleared, '', 'pane')!.fromChat).toEqual({ event: true })
 })
 
 test('while drafting and in the preview only the event and body change', () => {

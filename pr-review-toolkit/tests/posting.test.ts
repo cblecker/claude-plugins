@@ -623,6 +623,12 @@ test('a body note posts alone, with an approval, and after its preview\'s replie
   }
 })
 
+test('a review body over the limit of GitHub does not post, whatever it is made of', () => {
+  const draft: Draft = { id: 'F1', kind: 'body', body: 'x' }
+  expect(postingBlockers(planned([draft], {}, { bodyNote: 'n'.repeat(65533) }))).toEqual([])
+  expect(postingBlockers(planned([draft], {}, { bodyNote: 'n'.repeat(65534) }))[0]).toContain('GitHub takes at most 65536')
+})
+
 test('a plan built with other body text than the run holds does not post', () => {
   const run = { ...planned([lineIn]), bodyNote: '/hold' }
   expect(postingBlockers(run)[0]).toMatch(/^The review body changed since this preview was built/)
