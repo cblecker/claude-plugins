@@ -460,6 +460,89 @@ test('a post whose state cannot be saved, with a resume pointer left, sends noth
   await ui.unmount()
 })
 
+// The saved run turned into a preview of one line comment, then resumed.
+async function toPreview($: Engine, on: On, over: Record<string, unknown> = {}, opts: Parameters<typeof world>[1] = {}) {
+  const s = await toBoardAndEnd($, on, () => {}, opts)
+  const pointer = JSON.parse(s.w.files['/data/resume-s1.json']!)
+  const file = `/data/review-${pointer.runId}-run.json`
+  const saved = JSON.parse(s.w.files[file]!)
+  s.w.files[file] = JSON.stringify({
+    ...saved, stage: 'preview', event: 'COMMENT', selected: ['F1'], drafts: [{ id: 'F1', kind: 'line', path: 'a.go', line: 4, body: 'one' }],
+    board: { ...saved.board, recommendedToPost: [{ id: 'F1', title: 'F1', severity: 'important', claim: 'c', location: { path: 'a.go', line: 4 } }] },
+    plan: { headSha: saved.pr.headSha, mergeBase: saved.mergeBase, replies: [], body: '', bodyCovers: [], moved: [], alreadyPosted: [], lineComments: [{ id: 'F1', covers: ['F1'], path: 'a.go', line: 4, body: 'one' }] },
+    ...over,
+  })
+  await $.session.start(START)
+  await s.clock.settle()
+  return s
+}
+const update = async ($: Engine, input: Record<string, unknown>) => String((await $.tool.call({ tool: 'mcp__pr-review-toolkit__update_review', ...input } as unknown as Parameters<typeof $.tool.call>[0])).result)
+
+test('chat sets the review body in the preview, and Post sends it', async ($, on) => {
+  const { w, ui } = await toPreview($, on)
+  expect(await update($, { body: '/hold', agentId: 'ag9' })).toBe('rejected: only the main conversation can change the review.')
+  expect(await ui.find({ type: 'Text', text: 'Body text set from chat' })).toBeUndefined()
+  expect(await update($, { body: '/hold' })).toMatch(/^Changed:\n- body: set\nNothing posts until/)
+  expect(await ui.find({ type: 'Text', text: 'Body text set from chat' })).toBeDefined()
+  expect(w.writes).toEqual([])
+  await ui.press({ key: 'post' })
+  expect(w.writes.at(-1)).toMatchObject({ key: 'pull_request_review_write:submit_pending', args: { event: 'COMMENT', body: '/hold' } })
+  await ui.unmount()
+})
+
+test('the body input saves and clears the review body', async ($, on) => {
+  const { ui } = await toPreview($, on)
+  await ui.input({ key: 'review-body', text: ' /hold\nuntil Monday ' })
+  expect(await ui.find({ type: 'Text', text: '/hold\nuntil Monday' })).toBeDefined()
+  await ui.input({ key: 'review-body', text: '' })
+  expect(await ui.find({ type: 'Text', text: 'None.' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('body text whose plan is still being rebuilt when Post is pressed is not kept, and says so', async ($, on) => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  const holdDiff: { current?: Promise<unknown> } = {}
+  const { w, ui, clock } = await toPreview($, on, {}, { holdDiff })
+  holdDiff.current = held
+  const typed = ui.input({ key: 'review-body', text: '/hold' })
+  await clock.settle()
+  await ui.press({ key: 'post' })
+  release()
+  await typed
+  await clock.settle()
+  expect(w.toasts.at(-1)).toMatch(/^PR review: the review body was not changed/)
+  expect(w.writes.at(-1)!.args.body).toBeUndefined()
+  await ui.unmount()
+})
+
+test('body text set while a reword is out is in the preview that comes back', async ($, on) => {
+  const { ui } = await toPreview($, on)
+  await ui.input({ key: 'reword', text: 'shorter' })
+  expect(await update($, { body: '/hold' })).toContain('- body: set')
+  await ui.press({ key: 'preview' })
+  expect(await ui.find({ type: 'Text', text: 'Your text:' })).toBeDefined()
+  expect(await ui.find({ key: 'post' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a reword interrupted by the session ending resumes with the body text set meanwhile', async ($, on) => {
+  const { ui } = await toPreview($, on, { stage: 'drafting', bodyNote: '/hold' })
+  expect(await ui.find({ type: 'Text', text: 'Your text:' })).toBeDefined()
+  expect(await ui.find({ key: 'post' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('chat starts drafting: the answer is the draft request, and no turn is submitted', async ($, on) => {
+  const { w, ui } = await toPreview($, on, { stage: 'board', plan: undefined, drafts: [] })
+  const answer = await update($, { startDraft: true })
+  expect(answer).toContain('- startDraft: collecting drafts for F1')
+  expect(answer).toContain('<drafting-rules>\nDRAFTING RULES\n</drafting-rules>')
+  expect(w.prompts).toEqual([])
+  expect(await ui.find({ type: 'Text', text: /^Claude is drafting/ })).toBeDefined()
+  await ui.unmount()
+})
+
 test('resume uses the kept pointer when it comes back, and says so', async ($, on) => {
   const { clock, w, ui } = await toBoardAndEnd($, on)
   delete w.files['/data/resume-s1.json']
@@ -502,6 +585,8 @@ test('the internal tools and agent types are hidden from the main conversation o
   expect((await offer('mcp__pr-review-toolkit__git', { agentId: 'ag1', subagentType: 'pr-review-toolkit:lens-code-reviewer' })).isOffered).toBe(true)
   expect((await offer('Read')).isOffered).toBe(true)
   expect((await offer('mcp__pr-review-toolkit__get_finding')).isOffered).toBe(true)
+  expect((await offer('mcp__pr-review-toolkit__update_review')).isOffered).toBe(true)
+  expect((await offer('mcp__pr-review-toolkit__update_review', { agentId: 'ag1' })).isOffered).toBe(false)
   expect((await offer('advisor', { agentId: 'ag1', subagentType: 'pr-review-toolkit:refuter' })).isOffered).toBe(false)
   expect((await offer('advisor')).isOffered).toBe(true)
   const agent = (name: string) => $.agent.offer({ agent: name, description: 'd', source: 'plugin', provider } as Parameters<Engine['agent']['offer']>[0])

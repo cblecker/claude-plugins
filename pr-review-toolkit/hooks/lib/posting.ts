@@ -107,11 +107,12 @@ function headAnchor(run: RunState, covers: string[]): { path: string; line: numb
 // already posted are left out, so a reword after a partial post never sends them again.
 // A reply whose thread is resolved posts as a new comment linking the thread, unless its
 // id is in run.replyOnThread: on the covered finding's line, placed as a line draft is;
-// with no such line, as a file comment on the file, or in the review body.
+// with no such line, as a file comment on the file, or in the review body. run.bodyNote
+// opens the review body.
 export function planPosting(run: RunState, drafts: Draft[], hunksByPath: HunksByPath): PostingPlan {
   const posted = new Set(run.posted)
-  const plan: PostingPlan = { ...emptyPlan(run), newThreads: [] }
-  const body: string[] = []
+  const plan: PostingPlan = { ...emptyPlan(run), newThreads: [], ...(run.bodyNote ? { bodyNote: run.bodyNote } : {}) }
+  const body: string[] = run.bodyNote ? [run.bodyNote] : []
   const onThread = new Set(run.replyOnThread)
   const hunksOf = (path: string) => (Object.hasOwn(hunksByPath, path) ? hunksByPath[path] : null)
   // A line comment on its line when the line is in the diff; else a file comment, or in
@@ -165,7 +166,7 @@ export async function buildPlan(io: Io, run: RunState, drafts: Draft[]): Promise
   return planPosting(run, drafts, await draftHunks(io, run, drafts))
 }
 
-// The plan that posts nothing: Approve without comments (the pane sets it; no drafts).
+// The plan that posts nothing, pinned to the run's range.
 export function emptyPlan(run: RunState): PostingPlan {
   return { headSha: run.pr.headSha, mergeBase: run.mergeBase, replies: [], lineComments: [], body: '', bodyCovers: [], moved: [], alreadyPosted: [] }
 }
@@ -183,17 +184,23 @@ export function submittedEvent(run: RunState): ReviewEvent | null {
   return run.event === 'APPROVE' ? 'APPROVE' : null
 }
 
+// GitHub's limit on a review body, in characters.
+export const BODY_MAX = 65536
+
 // What stops this plan from posting, whatever the stage.
 function planBlockers(run: RunState): string[] {
   const plan = run.plan
   if (!plan) return ['No drafts are ready to post; draft the selected items first.']
   if (plan.headSha !== run.pr.headSha || plan.mergeBase !== run.mergeBase) return ['The drafts were checked against another head or range; draft them again.']
+  if (plan.bodyNote !== run.bodyNote) return ['The review body changed since this preview was built; go back to the board and preview it again.']
+  if (plan.body.length > BODY_MAX) return [`The review body is ${plan.body.length} characters and GitHub takes at most ${BODY_MAX}; shorten it.`]
   const isPosted = (covers: string[]): boolean => covers.some((id) => run.posted.includes(id))
   const entries = [...plan.replies.map((r) => r.covers), ...plan.lineComments.map((c) => c.covers), ...(plan.bodyCovers.length ? [plan.bodyCovers] : [])]
-  // An approval without review text carries no ids: when its replies posted but it did
-  // not, it is still to post (one that went through, or may have, ends the run as 'done').
-  const approvalLeft = !hasReviewContent(plan) && submittedEvent(run) === 'APPROVE'
-  if (entries.length && entries.every(isPosted) && !approvalLeft) return ['Everything in this preview has been posted.']
+  // A body note, or an approval without review text, carries no ids: when the replies
+  // posted but it did not, it is still to post (a review that went through, or may have,
+  // ends the run as 'done').
+  const reviewLeft = !!plan.bodyNote || (!hasReviewContent(plan) && submittedEvent(run) === 'APPROVE')
+  if (entries.length && entries.every(isPosted) && !reviewLeft) return ['Everything in this preview has been posted.']
   if (hasReviewContent(plan)) {
     if (!run.event) return ['Choose a review event: line comments and review-body text post as a review.']
     const done = reviewCovers(plan).filter((id) => run.posted.includes(id))

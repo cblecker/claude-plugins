@@ -142,7 +142,7 @@ export const NO_BOARD = `rejected: no review board is open. ${NO_RETRY}`
 // checks anchors, so a refused call runs no git.
 export function draftsRejection(run: RunState | null, drafts: unknown): string | null {
   if (!run?.board) return NO_BOARD
-  if (run.stage !== 'drafting' && run.stage !== 'preview') return `rejected: no drafts are being collected right now. ${NO_RETRY}`
+  if (run.stage !== 'drafting' && run.stage !== 'preview') return `rejected: no drafts are being collected right now. ${NO_RETRY} To change the review itself as the user asks (its body text, event, or findings), call mcp__pr-review-toolkit__update_review.`
   const errors = validateDrafts(run, drafts)
   return errors.length ? `rejected: ${errors.slice(0, 10).join('; ')}. Call set_drafts again.` : null
 }
@@ -152,12 +152,16 @@ export function draftsRejection(run: RunState | null, drafts: unknown): string |
 // returns the run it was given. Accepting is also where the preview is fixed: `plan`
 // (posting.ts buildPlan, computed by the hook from the same drafts before the update)
 // is stored with them, and refused when the run's range is no longer the one its
-// anchors were checked against. A previous plan and posting error are dropped.
+// anchors were checked against, or its review body text changed meanwhile. A previous plan
+// and posting error are dropped.
 export function acceptDrafts(run: RunState | null, drafts: unknown, plan?: PostingPlan): { answer: string; run: RunState | null } {
   const rejected = draftsRejection(run, drafts)
   if (rejected || !run) return { answer: rejected ?? NO_BOARD, run }
   if (plan && (plan.headSha !== run.pr.headSha || plan.mergeBase !== run.mergeBase)) {
     return { answer: `rejected: the review changed while the drafts were being checked. ${NO_RETRY}`, run }
+  }
+  if (plan && plan.bodyNote !== run.bodyNote) {
+    return { answer: 'rejected: the review body text changed while the drafts were being checked. Call set_drafts again with the same drafts.', run }
   }
   const { plan: _oldPlan, error: _oldError, ...rest } = run
   // The first version of each draft is kept for style memory: a reword changes the drafts,

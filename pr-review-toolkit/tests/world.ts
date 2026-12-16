@@ -72,9 +72,10 @@ export type World = {
 // made while its `current` is set (a synthesis that is still being built); `calls` counts
 // the model calls made. `model` answers a call by its prompt and model; a throw is the engine
 // refusing to send it. `readOnly.current` refuses every write and removal in the data folder.
+// `holdDiff`: the same as `holdModel` for the plan's anchor diffs.
 // `github`: its MCP server throws as an unconnected one for that many calls, `$.mcp.connect`
 // answering `reason`.
-export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string, model: string) => string | null; readOnly?: { current: boolean }; github?: { callsUntilUp: number; reason?: 'failed' | 'auth' } } = {}): World {
+export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string, model: string) => string | null; readOnly?: { current: boolean }; holdDiff?: { current?: Promise<unknown> }; github?: { callsUntilUp: number; reason?: 'failed' | 'auth' } } = {}): World {
   const w: World = {
     opened: [], writes: [], prompts: [], logged: [], toasts: [], notified: [], renamed: [], models: [], spawns: [], ended: {}, stopped: [], types: [], viewed: [], files: {},
     agent: (tail) => { const s = w.spawns.filter((x) => x.name.endsWith('-' + tail)).at(-1); if (!s) throw new Error('no agent ' + tail); return s.agentId },
@@ -83,6 +84,7 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
     const line = e.argv.slice(1).join(' ')
     const key = GIT_KEYS.find((k) => line === k || line.startsWith(k + ' '))
     if (!key) throw new Error('unexpected git ' + line)
+    if (key.endsWith('--literal-pathspecs diff')) await opts.holdDiff?.current
     return { value: GIT[key]! }
   })
   on('mcp.call', async (_$, e) => {

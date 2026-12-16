@@ -2,13 +2,13 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import {
   applyKey, approvalCaveat, approveWithoutComments, askPrompt, backToBoard, backToPreview, demoteItem, drawView, findNode, promoteItem,
-  rewordPrompt, setEvent, startDrafting, startReword, storeToggledPlan, suggestedEvent, tally, textChunks, toggleReplyOnThread, toggleSelect, tooPickyRun, view, viewKeys, viewText,
+  rewordPrompt, setEvent, startDrafting, setBodyNote, startReword, needsPlan, storeRebuiltPlan, suggestedEvent, tally, textChunks, toggleReplyOnThread, toggleSelect, tooPickyRun, view, viewKeys, viewText,
 } from '../hooks/lib/pane'
 import type { Span, ViewNode } from '../hooks/lib/pane'
 import { buildBoard } from '../hooks/lib/board'
 import { candidate, finding, runOf } from './fixtures'
 import { acceptDrafts, cleanDrafts, draftsRejection } from '../hooks/lib/drafting'
-import { emptyPlan, planPosting, postingBlockers } from '../hooks/lib/posting'
+import { planPosting, postingBlockers } from '../hooks/lib/posting'
 import { clean } from '../hooks/lib/text'
 import type { Board, FollowUpBoard, PostingPlan, Refutation, RunState, Severity, Thread } from '../hooks/lib/types'
 import { HEAD, MB, PANE, world } from './world'
@@ -410,15 +410,58 @@ test('toggleReplyOnThread flips a resolved thread\'s reply between a new comment
   expect(toggleReplyOnThread(drafting, 'F2')).toBe(drafting)
 })
 
-test('storeToggledPlan keeps a rebuilt plan only while the preview it was built for stands', () => {
+test('storeRebuiltPlan keeps a rebuilt plan only while the run the edit read stands', () => {
   const before = onPreview({ plan: plan({ newThreads: [{ id: 'F2', commentId: 9 }] }) })
   const toggled = toggleReplyOnThread(before, 'F2')!
   const rebuilt = plan({ replies: [] })
-  expect(storeToggledPlan(before, toggled, rebuilt)).toMatchObject({ replyOnThread: ['F2'], plan: rebuilt })
-  // A partial post, new drafts, or a stage change since the toggle read the run: unchanged.
-  for (const current of [{ ...before, posted: ['P1', 'F1'] }, { ...before, drafts: [] }, { ...before, stage: 'posting' as const }]) {
-    expect(storeToggledPlan(current, toggled, rebuilt)).toBe(current)
+  expect(needsPlan(before, toggled)).toBe(true)
+  expect(storeRebuiltPlan(before, before, toggled, rebuilt)).toMatchObject({ replyOnThread: ['F2'], plan: rebuilt })
+  // A partial post, new drafts, a stage change, or another edit since: refused.
+  for (const current of [{ ...before, posted: ['P1', 'F1'] }, { ...before, drafts: [] }, { ...before, stage: 'posting' as const }, { ...before, bodyNote: '/hold' }, { ...before, replyOnThread: ['P1'] }]) {
+    expect(storeRebuiltPlan(current, before, toggled, rebuilt)).toBe(null)
   }
+})
+
+test('preview view: the review body input holds the note, on an approval too', () => {
+  const input = (run: RunState) => { const n = findNode(view(run), 'review-body'); return n?.type === 'Input' ? n.props : undefined }
+  expect(input(onPreview())).toMatchObject({ rows: 3 })
+  expect(input(onPreview())!.value).toBeUndefined()
+  const approval = approveWithoutComments(onBoard({ bodyNote: '/hold' }))!
+  expect(input(approval)!.value).toBe('/hold')
+  expect(approval.plan!.body).toBe('/hold')
+  expect(textOf(approval)).toContain('Your text:\n/hold')
+  expect(textOf(onPreview({ plan: plan({ bodyNote: '/hold' }) }))).toContain('Your text, then for P2:')
+})
+
+test('what chat set is marked until the person confirms it or it goes', () => {
+  const marked = onPreview({ event: 'APPROVE', fromChat: { event: true, body: true }, bodyNote: '/hold', plan: plan({ bodyNote: '/hold' }) })
+  expect(textOf(marked)).toContain('Event set from chat')
+  expect(textOf(marked)).toContain('Body text set from chat')
+  // Pressing the event already chosen, or saving the same text, confirms it.
+  const event = setEvent(marked, 'APPROVE')!
+  expect(event.fromChat).toEqual({ body: true })
+  const both = setBodyNote(event, '/hold', 'pane')!
+  expect('fromChat' in both).toBe(false)
+  expect(textOf(both)).not.toContain('set from chat')
+  expect(setEvent(both, 'APPROVE')).toBe(both)
+  expect(setBodyNote(marked, ' ', 'pane')!.bodyNote).toBeUndefined()
+  // The board's own Approve confirms the event; leaving that approval drops event and mark.
+  expect(approveWithoutComments(onBoard({ event: 'APPROVE', fromChat: { event: true } }))!.fromChat).toBeUndefined()
+  expect(backToBoard({ ...marked, drafts: [] })).toMatchObject({ event: null, fromChat: { body: true } })
+})
+
+test('the board shows an event and body text set before the preview', () => {
+  const t = textOf(onBoard({ event: 'APPROVE', bodyNote: '/hold', fromChat: { event: true } }))
+  expect(t).toContain('Review event: Approve (set from chat)')
+  expect(t).toContain('Review body: /hold')
+  expect(textOf(onBoard())).not.toMatch(/Review (event|body):/)
+  // Text chat cleared is said too, there and in the preview.
+  expect(textOf(onBoard({ fromChat: { body: true } }))).toContain('Review body: (cleared from chat)')
+  expect(textOf(onPreview({ fromChat: { body: true } }))).toContain('Body text cleared from chat')
+})
+
+test('a preselected approval survives going back from drafting', () => {
+  expect(backToBoard(startDrafting(onBoard({ event: 'APPROVE' })))!.event).toBe('APPROVE')
 })
 
 test('preview view: an item on a thread with no reply target is tagged', () => {
@@ -687,7 +730,7 @@ test('approve without comments previews an approval that posts nothing else', ()
   const run = approveWithoutComments(onBoard({ error: 'old' }))!
   expect(run.stage).toBe('preview')
   expect(run.event).toBe('APPROVE')
-  expect(run.plan).toEqual(emptyPlan(run))
+  expect(run.plan).toEqual(planPosting(run, [], {}))
   expect(run.drafts).toEqual([])
   expect('error' in run).toBe(false)
   expect(postingBlockers(run)).toEqual([])
@@ -737,7 +780,10 @@ test('reword keeps the preview to come back to; back to preview needs it', () =>
   expect(startDrafting(backToBoard(rewording))!.rewords).toBeUndefined()
   expect(draftsRejection(rewording, rewording.drafts)).toBe(null)
   expect(backToPreview(rewording)!.stage).toBe('preview')
-  expect(applyKey(rewording, 'preview')!.stage).toBe('preview')
+  // Body text set meanwhile leaves the kept plan to rebuild.
+  expect(needsPlan(rewording, backToPreview(rewording))).toBe(false)
+  const noted = setBodyNote(rewording, '/hold', 'chat')
+  expect(needsPlan(noted, backToPreview(noted))).toBe(true)
   const drafting = onBoard({ stage: 'drafting' })
   expect(backToPreview(drafting)).toBe(drafting)
   expect(startReword(onBoard(), 'x')).toBe(null)
@@ -875,8 +921,8 @@ test('every stage draws on every surface, its controls wired by key', async ($, 
     // Each control reaches its handler by key. The test's hook drew this tree, so its
     // elements are the test's.
     const keys = viewKeys(view(run))
-    const button = keys.find((k) => !k.startsWith('ask-') && k !== 'reword')
-    const field = keys.find((k) => k.startsWith('ask-') || k === 'reword')
+    const button = keys.find((k) => !k.startsWith('ask-') && k !== 'reword' && k !== 'review-body')
+    const field = keys.find((k) => k.startsWith('ask-') || k === 'reword' || k === 'review-body')
     const ui = await $.ui.mount({ ...PANE, requestId: 'spec', surface: 'terminal' })
     if (button) {
       await ui.press({ key: button, plugin: 'test' })

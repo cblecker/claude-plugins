@@ -2,11 +2,11 @@ import type { Elements, RenderElement, RenderNode, RenderSurface } from 'claude-
 import type { Board, BoardItem, FollowUpItem, PlannedLineComment, PostingPlan, ReviewEvent, RunState, Severity, Slot, VerdictStatus } from './types'
 import { demote, dismiss, findItem, promote, restore, tooPicky } from './board'
 import { CANCELLED } from './cleanup'
-import { inFlight } from './types'
+import { inFlight, isOnBoard } from './types'
 import { replyTarget, rulesBlock, selectedItem, SET_DRAFTS_RETRY } from './drafting'
 import { orderedCandidates } from './synthesis'
 import { totals } from './record'
-import { emptyPlan, hasReviewContent, postingBlockers, replyThreadText, reviewCovers, submittedEvent } from './posting'
+import { hasReviewContent, planPosting, postingBlockers, replyThreadText, reviewCovers, submittedEvent } from './posting'
 import { clean, cutAt, oneLine } from './text'
 import { challengeFailure } from './machine'
 import type { ChallengeFailure } from './machine'
@@ -34,7 +34,7 @@ export type ViewNode =
   | { type: 'Line'; props: Flow; spans: Span[] }
   | { type: 'Markdown'; props: { key?: string; text: string } }
   | { type: 'Button'; props: { key: string; label: string; hotkey?: string; plain?: true; dimColor?: true; variant?: 'primary' } }
-  | { type: 'Input'; props: { key: string; label: string; placeholder?: string; submitLabel?: string } }
+  | { type: 'Input'; props: { key: string; label: string; placeholder?: string; submitLabel?: string; value?: string; rows?: number } }
   | { type: 'Progress'; props: { label: string; value?: number; max?: number; valueText?: string } }
 export type ViewOptions = { columns?: number; focused?: boolean; now?: number }
 
@@ -103,8 +103,8 @@ const deliberate = (key: string, label: string, primary = false): ViewNode => bu
 // Offered while the run can still be abandoned (cleanup.ts cancellable); the posting view
 // has none, since a post cannot be taken back.
 const cancelButton = (): ViewNode => deliberate('cancel', 'Cancel review')
-const input = (key: string, label: string, placeholder: string, submitLabel: string): ViewNode =>
-  ({ type: 'Input', props: { key, label, placeholder, submitLabel } })
+const input = (key: string, label: string, placeholder: string, submitLabel: string, extra: { value?: string; rows?: number } = {}): ViewNode =>
+  ({ type: 'Input', props: { key, label, placeholder, submitLabel, ...extra } })
 
 // Every string the view shows, one per line, for tests and for reading a view at a glance.
 export function viewText(node: ViewNode): string {
@@ -570,6 +570,19 @@ function findingItem(run: RunState, item: BoardItem, placement: Placement, cover
   ], { marginTop: 1 })
 }
 
+const FROM_CHAT = 'set from chat'
+const CLEARED = 'cleared from chat'
+const fromChatSpan = (set?: true): Span | null => (set ? span(`(${FROM_CHAT})`, { color: 'warning' }) : null)
+
+// The review event and body text chosen before the preview, so neither first shows there.
+function presetLines(run: RunState): ViewNode[] {
+  const out: ViewNode[] = []
+  if (run.event) out.push(line([span('Review event:'), span(EVENT_WORDS[run.event], EVENT_STYLE[run.event]), fromChatSpan(run.fromChat?.event)]))
+  if (run.bodyNote) out.push(line([span('Review body:'), span(run.bodyNote), fromChatSpan(run.fromChat?.body)], ' ', { maxLines: 3 }))
+  else if (run.fromChat?.body) out.push(line([span('Review body:'), span(`(${CLEARED})`, { color: 'warning' })]))
+  return out
+}
+
 function boardView(run: RunState, opts: Required<ViewOptions>): ViewNode {
   const board = run.board
   if (!board) return column([heading(run), dim('The board is not ready yet.')])
@@ -597,6 +610,7 @@ function boardView(run: RunState, opts: Required<ViewOptions>): ViewNode {
       cancelButton(),
     ], { flexWrap: 'wrap', gap: 2 }),
     opts.focused ? null : dim('Focus the pane (ctrl+x tab) to use its keys.'),
+    ...presetLines(run),
     scrolling([
       mergeConflict(run),
       ...board.reviewMeta.warnings.map(warn),
@@ -640,6 +654,7 @@ function draftingView(run: RunState): ViewNode {
     heading(run),
     text(rewording ? 'Claude is drafting… revising the drafts as you asked.' : `Claude is drafting… comments for ${run.selected.join(', ') || 'the selected items'}.`),
     dim('The preview opens here when the drafts arrive. Answer Claude in the conversation if it asks.'),
+    ...presetLines(run),
     row([
       action('back', 'b', 'Back to board'),
       rewording ? action('preview', 'v', 'Back to preview') : null,
@@ -693,6 +708,14 @@ const EVENTS: { key: string; hotkey?: string; event: ReviewEvent; label: string 
   { key: 'event-approve', event: 'APPROVE', label: 'Approve' },
 ]
 
+export const BODY_KEY = 'review-body'
+// What the review body holds: the person's own text, then the items it posts for.
+function bodyHeader(plan: PostingPlan, isPosted: boolean): string {
+  const covers = plan.bodyCovers.join(', ') + (isPosted ? ' — already posted' : '')
+  if (!plan.bodyNote) return `For ${covers}:`
+  return covers ? `Your text, then for ${covers}:` : 'Your text:'
+}
+
 function previewView(run: RunState, opts: Required<ViewOptions>): ViewNode {
   const plan = run.plan
   if (!plan) return column([heading(run), dim('No drafts to preview.'), row([action('edit', 'e', 'Edit')], { marginTop: 1 })])
@@ -709,10 +732,13 @@ function previewView(run: RunState, opts: Required<ViewOptions>): ViewNode {
     run.error ? fail(run.error) : null,
     opts.focused ? null : dim('Focus the pane (ctrl+x tab) to use its keys.'),
     text('Review preview', { bold: true }),
-    row(EVENTS.filter((e) => !ownPr(run) || e.event === 'COMMENT').map((e) => {
-      const label = `${run.event === e.event ? '●' : '○'} ${e.label}${e.event === suggested && e.event !== 'COMMENT' ? ' (suggested)' : ''}`
-      return e.hotkey ? action(e.key, e.hotkey, label) : deliberate(e.key, label)
-    }), { flexWrap: 'wrap', gap: 2 }),
+    row([
+      ...EVENTS.filter((e) => !ownPr(run) || e.event === 'COMMENT').map((e) => {
+        const label = `${run.event === e.event ? '●' : '○'} ${e.label}${e.event === suggested && e.event !== 'COMMENT' ? ' (suggested)' : ''}`
+        return e.hotkey ? action(e.key, e.hotkey, label) : deliberate(e.key, label)
+      }),
+      run.fromChat?.event ? text(`Event ${FROM_CHAT}`, { color: 'warning' }) : null,
+    ], { flexWrap: 'wrap', gap: 2 }),
     caveat ? warn(caveat) : null,
     line(tallySpans(run), ' · '),
     repliesAlone ? dim('Thread replies post on their own; no review event is submitted.') : null,
@@ -745,8 +771,10 @@ function previewView(run: RunState, opts: Required<ViewOptions>): ViewNode {
       column([
         rule('Review body', opts.columns),
         plan.body.trim()
-          ? column([dim(`For ${plan.bodyCovers.join(', ')}${posted(plan.bodyCovers) ? ' — already posted' : ''}:`), column([text(plan.body)], { paddingLeft: 2 })])
+          ? column([dim(bodyHeader(plan, posted(plan.bodyCovers))), column([text(plan.body)], { paddingLeft: 2 })])
           : dim('None.'),
+        run.fromChat?.body ? text(`Body text ${run.bodyNote ? FROM_CHAT : CLEARED}`, { color: 'warning' }) : null,
+        input(BODY_KEY, 'Review body:', 'text of your own to open the review body', 'save', { rows: 3, ...(run.bodyNote ? { value: run.bodyNote } : {}) }),
         ...plan.moved.map((m) => dim(m.reason === 'outside-diff'
           ? `${m.id}: ${m.path}:${m.line} is outside the PR diff, so it posts ${m.to === 'file' ? 'as a file comment' : 'in the review body'}.`
           : `${m.id}: the PR diff of ${m.path} could not be read, so ${m.path}:${m.line} posts in the review body.`)),
@@ -820,6 +848,16 @@ export function selectable(run: RunState, id: string): boolean {
     : run.board.recommendedToPost.some((i) => i.id === id)
 }
 
+// Whether the review's event is open to this choice (see ownPr).
+export const eventAllowed = (run: RunState, event: ReviewEvent): boolean => event === 'COMMENT' || !ownPr(run)
+
+// The run with one of chat's marks gone: the person confirmed the value, or it went.
+function unmarked(run: RunState, field: 'event' | 'body'): RunState {
+  const { fromChat, ...rest } = run
+  const { [field]: _mark, ...left } = fromChat ?? {}
+  return Object.keys(left).length ? { ...rest, fromChat: left } : rest
+}
+
 export function toggleSelect(run: RunState | null, id: string): RunState | null {
   if (!onBoard(run) || !selectable(run, id)) return run
   return { ...run, selected: run.selected.includes(id) ? run.selected.filter((x) => x !== id) : [...run.selected, id] }
@@ -878,16 +916,32 @@ export function startDrafting(run: RunState | null): RunState | null {
   return { ...rest, selected, stage: 'drafting', drafts: [], event: run.event ?? 'COMMENT' }
 }
 
-// Approve without comments: an approval with nothing else, previewed like any review.
+// A review with no drafts, previewed like any other: an approval, or body text alone.
+export function previewWithoutDrafts(run: RunState | null): RunState | null {
+  if (!onBoard(run) || run.readOnly || !(run.event === 'APPROVE' || run.bodyNote)) return run
+  const { error: _error, ...rest } = run
+  return { ...rest, event: run.event ?? 'COMMENT', plan: planPosting(run, [], {}), drafts: [], stage: 'preview' }
+}
+
 export function approveWithoutComments(run: RunState | null): RunState | null {
   if (!onBoard(run) || ownPr(run) || run.readOnly) return run
-  const { error: _error, ...rest } = run
-  return { ...rest, event: 'APPROVE', plan: emptyPlan(run), drafts: [], stage: 'preview' }
+  return previewWithoutDrafts({ ...unmarked(run, 'event'), event: 'APPROVE' })
 }
 
 export function setEvent(run: RunState | null, event: ReviewEvent): RunState | null {
-  if (!run || run.stage !== 'preview' || run.event === event || (ownPr(run) && event !== 'COMMENT')) return run
-  return { ...run, event }
+  if (!run || run.stage !== 'preview' || (run.event === event && !run.fromChat?.event) || !eventAllowed(run, event)) return run
+  return { ...unmarked(run, 'event'), event }
+}
+
+// The review body's own text, set in the preview's input or from chat; empty clears it. On
+// a preview the plan is then stale (needsPlan), and the caller rebuilds it.
+export const noteText = (value: string): string => clean(value).trim()
+export function setBodyNote(run: RunState | null, value: string, by: 'pane' | 'chat'): RunState | null {
+  if (!isOnBoard(run) || !run || run.readOnly) return run
+  const note = noteText(value)
+  if (note === (run.bodyNote ?? '') && !(by === 'pane' && run.fromChat?.body)) return run
+  const { bodyNote: _old, ...rest } = unmarked(run, 'body')
+  return { ...rest, ...(note ? { bodyNote: note } : {}), ...(by === 'chat' ? { fromChat: { ...rest.fromChat, body: true as const } } : {}) }
 }
 
 // Edit: back to the board, the drafts and plan dropped (a late set_drafts is then refused);
@@ -895,8 +949,8 @@ export function setEvent(run: RunState | null, event: ReviewEvent): RunState | n
 // drops its Approve, so the next draft starts from Comment.
 export function backToBoard(run: RunState | null): RunState | null {
   if (!run || !run.board || (run.stage !== 'preview' && run.stage !== 'drafting')) return run
-  const { plan: _plan, error: _error, ...rest } = run
-  const approvalOnly = run.event === 'APPROVE' && run.drafts.length === 0
+  const approvalOnly = run.stage === 'preview' && run.event === 'APPROVE' && run.drafts.length === 0
+  const { plan: _plan, error: _error, ...rest } = approvalOnly ? unmarked(run, 'event') : run
   return { ...rest, stage: 'board', drafts: [], ...(approvalOnly ? { event: null } : {}) }
 }
 
@@ -912,18 +966,23 @@ export function toggleReplyOnThread(run: RunState | null, id: string): RunState 
   return { ...run, replyOnThread: on.includes(id) ? on.filter((x) => x !== id) : [...on, id] }
 }
 
-// The run once a toggle's rebuilt plan lands: stored only while the run still previews the
-// same drafts on the same range, with nothing posted since the toggle read it (a partial
-// post in between would leave the plan treating posted items as unposted). Otherwise the
-// run is unchanged, and the toggle can be pressed again.
-export function storeToggledPlan(current: RunState | null, toggled: RunState, plan: PostingPlan): RunState | null {
-  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
-  if (current?.stage !== 'preview' || current.pr.headSha !== plan.headSha || current.mergeBase !== plan.mergeBase
-    || !same(current.drafts, toggled.drafts) || !same(current.posted, toggled.posted)) return current
-  return { ...current, replyOnThread: toggled.replyOnThread, plan }
+// Whether an edit leaves a preview whose plan must be rebuilt before it is stored.
+export const planIsStale = (run: RunState | null): boolean => run?.stage === 'preview' && !!run.plan && run.plan.bodyNote !== run.bodyNote
+export const needsPlan = (before: RunState | null, edited: RunState | null): boolean =>
+  planIsStale(edited) || (edited?.stage === 'preview' && before?.stage === 'preview' && edited.replyOnThread !== before.replyOnThread)
+
+// The run once an edit's rebuilt plan lands, or null when the run moved on since the edit
+// read it as `before`: another stage, new drafts, something posted (the plan would treat
+// posted items as unposted), or another edit, which this one would overwrite.
+export function storeRebuiltPlan(current: RunState | null, before: RunState, edited: RunState, plan: PostingPlan): RunState | null {
+  const basis = (r: RunState): string => JSON.stringify([r.runId, r.stage, r.pr.headSha, r.mergeBase, r.drafts, r.posted, r.replyOnThread, r.bodyNote, r.event, r.fromChat])
+  if (!current || basis(current) !== basis(before)) return null
+  const { stage, event, replyOnThread, bodyNote, fromChat } = edited
+  return { ...current, stage, event, replyOnThread, bodyNote, fromChat, plan }
 }
 
-// Back to a preview whose reword is still out (its plan is kept while Claude redrafts).
+// Back to a preview whose reword is still out (its plan is kept while Claude redrafts; the
+// caller rebuilds one the body text has left stale).
 export function backToPreview(run: RunState | null): RunState | null {
   return run && run.stage === 'drafting' && run.plan ? { ...run, stage: 'preview' } : run
 }
@@ -938,8 +997,9 @@ export function startReword(run: RunState | null, instruction: string): RunState
   return { ...run, stage: 'drafting', ...(asked ? { rewords: [...(run.rewords ?? []), asked] } : {}) }
 }
 
-// The board-and-preview actions that only change state, by element key; Draft, Post, Cancel
-// and the Inputs also talk to Claude, GitHub or the workflow, so pane.tsx runs those itself.
+// The board-and-preview actions that only change state, by element key; Draft, Post, Cancel,
+// Back to preview and the Inputs also talk to Claude, GitHub, git or the workflow, so
+// register.ts runs those itself.
 export function applyKey(run: RunState | null, key: string): RunState | null {
   const id = (prefix: string): string => key.slice(prefix.length)
   if (key.startsWith('sel-')) return toggleSelect(run, id('sel-'))
@@ -955,7 +1015,6 @@ export function applyKey(run: RunState | null, key: string): RunState | null {
     case 'event-request': return setEvent(run, 'REQUEST_CHANGES')
     case 'event-approve': return setEvent(run, 'APPROVE')
     case 'edit': case 'back': return backToBoard(run)
-    case 'preview': return backToPreview(run)
     default: return run
   }
 }

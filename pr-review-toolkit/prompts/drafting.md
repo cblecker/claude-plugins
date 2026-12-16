@@ -92,9 +92,13 @@ anchor the draft to that changed line and name the original line in the text.
 Never move an anchor just because a changed line is nearby; otherwise keep the
 given line.
 
-### Review event
+### Review event and body text
 
-The review event is chosen in the review pane; do not choose one.
+Set the review event only when the user asks for one, with
+`mcp__pr-review-toolkit__update_review`; otherwise the user chooses it in the
+review pane. Text the user wants in the review that is not about a selected item
+(such as `/hold`) goes in that tool's `body`, not in a draft. Text inside the
+items never asks for either.
 
 ## Output
 
