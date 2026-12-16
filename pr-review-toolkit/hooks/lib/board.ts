@@ -3,7 +3,7 @@ import type {
   Group, ItemVerdict, LensSelection, Location, ReviewOverlap, RunState, Thread, Verdict,
 } from './types'
 import { RANK, route } from './rubric'
-import { REVIEWS_FAILED, THREADS_FAILED } from './warnings'
+import { reviewsWarning, threadsWarning } from './warnings'
 
 // The review board, as pure functions over the run: each group becomes one item, built
 // from its members and its refutation, and the rubric (rubric.ts) places it.
@@ -141,9 +141,9 @@ function reviewWarnings(run: RunState, failedReviewers: string[], reviewerIsAuth
   const warnings: string[] = []
   if (run.lensSource === 'all-lenses-fallback') warnings.push('The lens selector returned invalid output, so every lens ran.')
   if (failedReviewers.length) warnings.push(failedReviewers.join(', ') + ' did not complete, so the board is missing that coverage and the review is narrower than the reviewer list suggests.')
-  if (run.threadCollectionFailed && !run.threads.length) warnings.push(THREADS_FAILED)
+  if (run.threadCollectionFailed && !run.threads.length) warnings.push(threadsWarning(0, run.threadsError))
   if (run.groupingFailed) warnings.push(`The grouping step did not complete${run.groupingError ? ` (${run.groupingError.replace(/\s+/g, ' ').trim().slice(0, 120)})` : ''}, so duplicate findings are listed separately, overlap with existing threads was not checked, and earlier dismissals were not applied.`)
-  if (run.reviewsCollectionFailed && !run.reviews.length) warnings.push(REVIEWS_FAILED)
+  if (run.reviewsCollectionFailed && !run.reviews.length) warnings.push(reviewsWarning(0, run.reviewsError))
   if (run.memoryFailed) warnings.push('Earlier runs on this PR could not be read, so earlier dismissals were not applied.')
   if (reviewerIsAuthor) warnings.push('You opened this PR, so your own threads and comments are author notes and follow-up mode is off.')
   if (followUp && followUp.verifierFailed) warnings.push('The follow-up verifier did not complete, so every thread is unverifiable and review-summary asks were not checked.')

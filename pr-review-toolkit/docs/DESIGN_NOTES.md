@@ -31,9 +31,9 @@ base.
 ## GitHub through MCP, bulk data through git
 
 GitHub MCP serves the PR's metadata, its threads and your reviews (read in pages
-by the mod, keeping what was read when a page fails), and the writes. The
-manifest and patches come from the checkout via git, so nothing depends on MCP
-output limits or pagination of file lists.
+by the mod, keeping what was read when a page fails, after one retry with
+smaller pages), and the writes. The manifest and patches come from the checkout
+via git, so nothing depends on MCP output limits or pagination of file lists.
 
 ## The mod is the engine
 
@@ -152,12 +152,13 @@ The rubric (`hooks/lib/rubric.ts`) rests on one rule: a refuter's word alone
 never moves a finding down. A refutation counts only when code finds its
 counter-quote in the file, and a counter-quote that only repeats the finding's
 own code counts for nothing; otherwise it is contested and routes as
-unconfirmed. A refuter's lower severity shows only with such a counter-quote,
-and never takes away a critical's handling. "Pre-existing" moves a finding down
-only when the diff check agrees its line is outside the PR's changes. Every item
-in Not posting carries its reason and can be restored, and an on-demand
-challenge keeps the old verdict until a new one is accepted and leaves an item
-the person placed where they put it.
+unconfirmed. A refuter's lower severity counts only with such a counter-quote,
+is flagged on the item whether or not it counts, and never takes away a
+critical's handling. "Pre-existing" moves a finding down only when the diff
+check agrees its line is outside the PR's changes. Every item in Not posting
+carries its reason and can be restored, and an on-demand challenge keeps the old
+verdict until a new one is accepted and leaves an item the person placed where
+they put it.
 
 ## Follow-up reviews
 

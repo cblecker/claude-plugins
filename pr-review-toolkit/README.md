@@ -30,8 +30,10 @@ claude --worktree '<pr-url>' /review-pr
 ```
 
 `/review-pr` answers at once and the review runs in the background; no Claude
-turn is spent on it. The review pane opens beside the conversation without
-taking the keyboard; `/review-board` opens or focuses it.
+turn is spent on it. It waits up to a minute for the GitHub MCP server to
+connect; a review that fails offers **Try again** in the pane. The review pane
+opens beside the conversation without taking the keyboard; `/review-board` opens
+or focuses it.
 
 Once the PR is resolved, the session is named after it (`Review owner/repo#N`).
 A native notification is raised when the board is ready, when the review fails,
@@ -52,7 +54,7 @@ If you review PRs often, wrap this in a shell function that takes a PR URL.
 ### address-pr-feedback
 
 ```text
-/pr-review-toolkit:address-pr-feedback [--interactive]
+/pr-review-toolkit:address-pr-feedback [PR number or URL | --interactive]
 ```
 
 Systematically collect, analyze, score, and address pull request review feedback
@@ -124,12 +126,13 @@ Routing follows one rule: a refuter's word alone never moves a finding down.
 | refuted (counter-quote found)             | Other, flagged       | Not posting    | Not posting |
 | not challenged                            | Recommended, flagged | Other          | Other       |
 
-A refuter may rate a finding higher; a lower rating shows only with a
-counter-quote, and never takes away a critical's handling. An existing thread
-that already says the same thing, a finding you dismissed before on unchanged
-code, a pre-existing issue the diff confirms, and (on a full follow-up review)
-unchanged code all route lower, each with its reason. Nothing is dropped: every
-Not posting item shows why and can be restored.
+A refuter may rate a finding higher; a lower rating counts only with a
+counter-quote, is flagged on the finding either way, and never takes away a
+critical's handling. An existing thread that already says the same thing, a
+finding you dismissed before on unchanged code, a pre-existing issue the diff
+confirms, and (on a full follow-up review) unchanged code all route lower, each
+with its reason. Nothing is dropped: every Not posting item shows why and can be
+restored.
 
 ## Follow-up reviews
 
@@ -185,14 +188,15 @@ review text are never opened from the pane.
 | Approve without comments | Preview an approval with nothing else (not on your own PR)                                                                        |
 | Review everything        | On a delta-first follow-up: a full review                                                                                         |
 | Cancel review            | Stop the run and its agents (not while posting)                                                                                   |
+| Try again                | On a failed or cancelled review: start it over                                                                                    |
 
 Claude reads any item in full with the `get_finding` tool, so a typed question
 about `F3` works without the pane.
 
 Every degraded step is disclosed in the pane: a selection that fell back to all
 lenses, a lens or the verifier that did not report, threads or reviews that
-could not be read, a grouping that failed (findings unmerged), a memory that
-could not be read, a delta that could not be determined.
+could not be read and why, a grouping that failed (findings unmerged), a memory
+that could not be read, a delta that could not be determined.
 
 ## Drafting, preview, and posting
 

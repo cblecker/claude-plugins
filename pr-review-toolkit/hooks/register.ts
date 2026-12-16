@@ -5,6 +5,7 @@ import { isWorking, slotOf } from './lib/types'
 import type { Io } from './lib/io'
 import { applyFindings, applyRefutations, applyVerdicts, FINAL_TEXT_MAX, keepsFinalText, noteFinalText, rejectRefutation, unknownAgent } from './lib/deposit'
 import { runNotice, sessionName } from './lib/notify'
+import { githubWait } from './lib/github'
 import { prepareReview } from './lib/prepare'
 import { selectLenses } from './lib/select'
 import { groupCandidates } from './lib/synthesis'
@@ -69,6 +70,7 @@ const resumeRef = { plugin: 'pr-review-toolkit', key: 'resume' } as const
 
 const debug = ($: EngineInterface, text: string) => $.ui.log(text, { to: 'debug' })
 const TICK_MS = 30000
+const GITHUB_SERVER = 'plugin:github:github'
 
 // The lib's I/O, spelled with this hook's `$` (lib files never see `$`). GitHub calls go
 // to the github plugin's MCP server.
@@ -78,7 +80,7 @@ function makeIo($: EngineInterface): Io {
       const r = await $.process.run(argv, opts)
       return { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr, truncated: r.isStdoutTruncated }
     },
-    mcp: (tool, args) => $.mcp.call('plugin:github:github', tool, args),
+    mcp: (tool, args) => $.mcp.call(GITHUB_SERVER, tool, args),
     complete: async (req) => {
       const r = await $.model.complete({ ...req, effort: req.effort as ModelEffort | undefined })
       return r.isAnswered
@@ -358,10 +360,37 @@ async function warnFallback($: EngineInterface, runId: string, step: string, fel
   await setRun($, (r) => (r && r.runId === runId && !r.warnings.includes(text) ? { ...r, warnings: [...r.warnings, text] } : r))
 }
 
+// A session started with /review-pr runs it before its MCP servers are up: the run waits
+// until the GitHub server answers a call. Null to go on, or why the run cannot.
+async function waitForGithub($: EngineInterface, runId: string): Promise<{ error: string } | null> {
+  const from = await $.clock.now()
+  const setWaiting = (waiting: boolean) => setRun($, (r) => {
+    if (!r || r.runId !== runId || r.stage !== 'preparing' || !!r.waitingForGithub === waiting) return r
+    const { waitingForGithub: _was, ...rest } = r
+    return waiting ? { ...rest, waitingForGithub: true } : rest
+  })
+  for (;;) {
+    const error = await $.mcp.call(GITHUB_SERVER, 'get_me', {}).then(() => null, errorMessage)
+    const server = error === null ? null : await $.mcp.connect(GITHUB_SERVER).catch(() => null)
+    const next = githubWait(error, server, (await $.clock.now()) - from)
+    if (next !== 'wait') {
+      await setWaiting(false)
+      return next === 'go' ? null : next
+    }
+    await setWaiting(true)
+    await $.clock.sleep(1000)
+    const run = await getRun($)
+    if (run?.runId !== runId || run.stage !== 'preparing') return { error: 'cancelled while waiting for the GitHub MCP server' }
+  }
+}
+
 async function doPrepare($: EngineInterface, runId: string, full = false) {
   const startedAt = await $.clock.now()
+  const blocked = await waitForGithub($, runId)
+  if (blocked) { await dispatch($, (r) => prepared(r, runId, blocked)); return }
   const out = await prepareReview(makeIo($), null, { runId, startedAt }, {
     deltaFirst: options.deltaFirst && !full,
+    log: (text) => debug($, `review: ${text}`),
     ...(options.memory ? { recall: (key: string) => recall($, key) } : {}),
   })
   if ('run' in out && setupProblems.length) out.run.warnings.push(`Part of the review could not be set up, so its coverage is narrower: ${setupProblems.join('; ')}.`)
@@ -595,6 +624,9 @@ async function press($: EngineInterface, key: string, shown: ShownPreview | null
       if ('deny' in r && r.deny) $.ui.toast(`PR review: ${r.deny}`)
     } else if (key === 'review-everything') {
       await startRun($, true)
+    } else if (key === 'try-again') {
+      const step = await startRun($, !!(await getRun($))?.fullReview)
+      if (step.refused) $.ui.toast(step.refused)
     } else {
       await setRun($, (r) => applyKey(r, key))
     }

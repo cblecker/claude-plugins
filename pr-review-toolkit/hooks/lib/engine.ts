@@ -74,7 +74,8 @@ export function liveAgents(rows: readonly AgentRow[]): LiveAgents {
   return { byId, byName, tokens }
 }
 
-// One agent's tokens and cost so far, summed over the models that answered it.
+// One agent's tokens and cost so far, summed over the models that answered it, and the
+// model that did most of its work (a side call can run on a smaller one).
 export function usageOf(row: AgentRow | undefined): Usage | undefined {
   if (!row || !row.usage?.length) return row?.cost ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, usd: row.cost.usd } : undefined
   const u: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
@@ -85,7 +86,7 @@ export function usageOf(row: AgentRow | undefined): Usage | undefined {
     u.cacheWrite += x.cache_creation_input_tokens ?? 0
   }
   if (row.cost) u.usd = row.cost.usd
-  const model = row.usage[row.usage.length - 1]?.model ?? row.model
+  const model = row.usage.reduce((a, b) => ((b.output_tokens ?? 0) > (a.output_tokens ?? 0) ? b : a)).model ?? row.model
   if (model) u.model = model
   return u
 }

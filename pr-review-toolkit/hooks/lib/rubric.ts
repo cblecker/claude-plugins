@@ -30,13 +30,16 @@ export const groundedCounter = (r: Refutation | undefined): boolean =>
   !!r?.counterQuote && (r.counterCheck === 'ok' || r.counterCheck === 'moved')
 
 // The severity the item shows: the refuter may raise it freely, and lower it only with a
-// grounded counter-quote; otherwise its own rating is a flag.
+// grounded counter-quote. A lower rating is always a flag, whether or not it counted.
 function severityOf(input: RouteInput, flags: string[]): Severity {
   const r = input.refutation
   if (!r || r.severity === input.severity) return input.severity
   if (RANK[r.severity] < RANK[input.severity]) return r.severity
-  if (groundedCounter(r)) return r.severity
-  flags.push(`refuter rates this ${r.severity}`)
+  if (groundedCounter(r)) {
+    flags.push(`refuter lowered this from ${input.severity} to ${r.severity}`)
+    return r.severity
+  }
+  flags.push(`refuter would rate this ${r.severity === 'suggestion' ? 'a suggestion' : r.severity}`)
   return input.severity
 }
 
@@ -55,7 +58,6 @@ export function route(input: RouteInput): Route {
   // A grounded lower rating changes the severity shown, never the handling of a finding
   // its finder called critical.
   const handling = input.severity === 'critical' ? 'critical' : severity
-  if (handling !== severity) flags.push(`refuter lowered this from critical to ${severity}`)
   const r = input.refutation
   // The refuter says the PR did not introduce or expose it: pre-existing when the diff
   // check agrees, a flag when it does not.

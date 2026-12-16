@@ -388,7 +388,7 @@ function stageProgress(run: RunState): ViewNode {
   const settled = (s: Slot): boolean => s.status === 'done' || s.status === 'failed' || s.status === 'lost'
   const bar = (label: string, done: number, total: number): ViewNode =>
     ({ type: 'Progress', props: total ? { label, value: done, max: total, valueText: `${done} of ${total}` } : { label } })
-  if (run.stage === 'preparing') return bar('Preparing the review…', 0, 0)
+  if (run.stage === 'preparing') return bar(run.waitingForGithub ? 'Waiting for the GitHub MCP server…' : 'Preparing the review…', 0, 0)
   if (run.stage === 'selecting') return bar('Choosing lenses…', 0, 0)
   if (run.stage === 'grouping') return bar('Grouping the findings…', 0, 0)
   if (run.stage === 'challenging') {
@@ -787,7 +787,7 @@ function failedView(run: RunState): ViewNode {
     run.error === CANCELLED ? warn('Review cancelled.') : fail(`Review failed: ${run.error ?? 'unknown error'}`),
     run.posted.length ? text(`Already posted to ${run.handle}: ${run.posted.join(', ')}.`) : null,
     ...run.warnings.map(warn),
-    dim('Run /review-pr to start a new review.'),
+    action('try-again', 't', 'Try again'),
   ])
 }
 

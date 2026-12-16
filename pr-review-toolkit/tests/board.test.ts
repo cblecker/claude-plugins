@@ -40,13 +40,13 @@ test('an unconfirmed critical stays recommended with a flag; an unconfirmed impo
   expect(route(input('critical', 'refuted')).flags).toEqual(['refuted, with a counter-quote found in the code'])
 })
 
-test('a refuter raises severity freely, lowers it only with a grounded counter-quote, else it is a flag', () => {
+test('a refuter raises severity freely, lowers it only with a grounded counter-quote, and a lower rating is always a flag', () => {
   expect(route(input('important', 'survived', { refutation: refutation('survived', { severity: 'critical' }) }))).toMatchObject({ severity: 'critical', section: R })
-  expect(route(input('important', 'survived', { refutation: refutation('survived', { severity: 'suggestion' }) }))).toMatchObject({ severity: 'important', section: R, flags: ['refuter rates this suggestion'] })
+  expect(route(input('important', 'survived', { refutation: refutation('survived', { severity: 'suggestion' }) }))).toMatchObject({ severity: 'important', section: R, flags: ['refuter would rate this a suggestion'] })
   const grounded = refutation('narrowed', { severity: 'suggestion', counterQuote: { path: 'a.go', line: 2, quote: 'guard()' }, counterCheck: 'ok' })
-  expect(route(input('important', 'narrowed', { refutation: grounded }))).toMatchObject({ severity: 'suggestion', section: O, flags: [] })
+  expect(route(input('important', 'narrowed', { refutation: grounded }))).toMatchObject({ severity: 'suggestion', section: O, flags: ['refuter lowered this from important to suggestion'] })
   const ungrounded = { ...grounded, counterCheck: 'missing' as const }
-  expect(route(input('important', 'narrowed', { refutation: ungrounded }))).toMatchObject({ severity: 'important', section: R, flags: ['refuter rates this suggestion'] })
+  expect(route(input('important', 'narrowed', { refutation: ungrounded }))).toMatchObject({ severity: 'important', section: R, flags: ['refuter would rate this a suggestion'] })
 })
 
 test('overrides: covered, then dismissed and unchanged, then pre-existing, then unchanged since your review', () => {

@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { fallbackSelection, parseSelection, selectLenses } from '../hooks/lib/select'
 import type { CompleteRequest, CompleteResult, Io } from '../hooks/lib/io'
-import { SELECTION_SCHEMA } from '../hooks/lib/schemas'
+import { GROUPING_SCHEMA, SELECTION_SCHEMA } from '../hooks/lib/schemas'
 
 const diff = { nameStatus: 'M\ta.go', numstat: '1\t1\ta.go', shortstat: ' 1 file changed' }
 
@@ -117,4 +117,17 @@ test('a schema the API refuses (400) is dropped on the retry; other errors keep 
   const out = await selectLenses(overloaded, diff, 'm1')
   expect(seen).toEqual([SELECTION_SCHEMA, SELECTION_SCHEMA])
   expect(out.reason).toBe('API error 529')
+})
+
+// The API answers a schema holding one of these with a 400 (structured outputs, "JSON
+// Schema limitations").
+const UNSUPPORTED = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'minLength', 'maxLength', 'maxItems', 'uniqueItems', 'oneOf', 'not']
+
+test('the structured-call schemas hold no keyword the API refuses', () => {
+  const keywords = (schema: Record<string, any>): string[] => [
+    ...Object.keys(schema),
+    ...Object.values(schema.properties ?? {}).flatMap((s) => keywords(s as Record<string, any>)),
+    ...(schema.items ? keywords(schema.items) : []),
+  ]
+  for (const schema of [SELECTION_SCHEMA, GROUPING_SCHEMA]) expect(keywords(schema).filter((k) => UNSUPPORTED.includes(k))).toEqual([])
 })
