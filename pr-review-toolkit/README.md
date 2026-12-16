@@ -244,7 +244,8 @@ preview opens and again before it posts, and Post is off once it has moved.
 **Post on the reviewed commit** in the preview turns it back on for that new
 head; another push asks again. It is not offered when the branch was rewritten,
 or when the new commits changed a file the review comments on, since GitHub
-would put those comments on the new lines. The preview then says what to do.
+would put those comments on the new lines. The preview then says what to do. New
+commits that could not be fetched can be checked again from the pane.
 
 ## Resume and recovery
 

@@ -140,8 +140,9 @@ export type PriorFinding = {
   runId?: string; groupId?: string
 }
 // The PR's head moved past the reviewed commit, to `sha`. Not rewritten: the reviewed commit
-// is still in the branch, and `changed` names the PR's files that differ since it.
-export type HeadMoved = { sha: string; rewritten: true } | { sha: string; rewritten: false; changed: string[] }
+// is still in the branch, and `changed` names the PR's files that differ since it. `unread`:
+// why git could not tell.
+export type HeadMoved = { sha: string; rewritten: true } | { sha: string; rewritten: false; changed: string[] } | { sha: string; unread: string }
 export type RunState = {
   v: 3; runId: string; handle: string; stage: Stage; error?: string; warnings: string[]; startedAt: number
   pr: PrMeta; checkoutPath: string; mergeBase: string; baseAheadCount: number; reviewerLogin: string

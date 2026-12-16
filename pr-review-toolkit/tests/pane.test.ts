@@ -393,7 +393,12 @@ test('a moved head the review cannot post past offers no button and says what to
     expect(textOf(run)).toContain(says)
     expect(keysOf(run)).not.toContain(`post-past-${OLD}`)
     expect(applyKey(run, `post-past-${OLD}`)).toBe(run)
+    expect(keysOf(run)).not.toContain('check-head')
   }
+  const unread = onPreview({ headMoved: { sha: OLD, unread: 'git fetch failed: timeout' } })
+  expect(textOf(unread)).toContain('The new commits could not be read (git fetch failed: timeout).')
+  expect(keysOf(unread)).toContain('check-head')
+  expect(keysOf(unread)).not.toContain('post')
 })
 
 test('preview view: a review event is required for line and body content', () => {

@@ -510,12 +510,16 @@ test('the head moves after the preview opened: Post stops, and posts on the revi
 })
 
 test('a head that moved while the session was away is noticed as the board comes back', async ($, on) => {
-  const head = { current: HEAD }
+  const head = { current: HEAD, unfetchable: true }
   const { clock, ui } = await toBoardAndEnd($, on, () => {}, { head })
   head.current = 'c'.repeat(40)
   await $.session.start(START)
   await clock.settle()
-  expect(await ui.find({ type: 'Text', text: /The PR head moved to ccccccc/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /The PR head moved to ccccccc .*could not be read/ })).toBeDefined()
+  // A fetch that failed can be tried again in place.
+  head.unfetchable = false
+  await ui.press({ key: 'check-head' })
+  expect(await ui.find({ type: 'Text', text: /The PR head moved to ccccccc .*You can still draft/ })).toBeDefined()
   await ui.unmount()
 })
 

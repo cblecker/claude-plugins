@@ -289,7 +289,7 @@ test('a refused file comment deletes the pending review and suggests the review 
 test('a moved head stops posting before any write', async () => {
   const g = github({ 'pull_request_read:get': { head: { sha: 'fff9999' } } })
   const out = await postReview(g.io, planned([lineIn, merged]))
-  expect(out).toEqual({ posted: [], error: MOVED, log: expect.any(Array), finished: false, headMoved: { sha: 'fff9999', rewritten: true } })
+  expect(out).toEqual({ posted: [], error: MOVED, log: expect.any(Array), finished: false, headMoved: { sha: 'fff9999', unread: 'unexpected git' } })
   expect(g.keys()).toEqual(['pull_request_read:get'])
   // The preview learns where the head went.
   const claimed = { ...planned([lineIn, merged]), stage: 'posting' as const }

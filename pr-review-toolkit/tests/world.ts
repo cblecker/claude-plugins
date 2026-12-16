@@ -78,9 +78,10 @@ export type World = {
 // refusing to send it. `readOnly.current` refuses every write and removal in the data folder.
 // `holdDiff`: the same as `holdModel` for the plan's anchor diffs.
 // `github`: its MCP server throws as an unconnected one for that many calls, `$.mcp.connect`
-// answering `reason`. `head`: the PR's head commit on GitHub, HEAD when absent. `reviewMd`: the
+// answering `reason`. `head`: the PR's head commit on GitHub, HEAD when absent;
+// `unfetchable` fails its fetch. `reviewMd`: the
 // REVIEW.md at the merge base.
-export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string, model: string) => string | null; readOnly?: { current: boolean }; holdDiff?: { current?: Promise<unknown> }; github?: { callsUntilUp: number; reason?: 'failed' | 'auth' }; head?: { current: string }; reviewMd?: string } = {}): World {
+export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string, model: string) => string | null; readOnly?: { current: boolean }; holdDiff?: { current?: Promise<unknown> }; github?: { callsUntilUp: number; reason?: 'failed' | 'auth' }; head?: { current: string; unfetchable?: boolean }; reviewMd?: string } = {}): World {
   const w: World = {
     opened: [], writes: [], prompts: [], logged: [], toasts: [], notified: [], renamed: [], models: [], spawns: [], ended: {}, stopped: [], types: [], viewed: [], files: {},
     agent: (tail) => { const s = w.spawns.filter((x) => x.name.endsWith('-' + tail)).at(-1); if (!s) throw new Error('no agent ' + tail); return s.agentId },
@@ -90,6 +91,7 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
     const key = GIT_KEYS.find((k) => line === k || line.startsWith(k + ' '))
     if (!key) throw new Error('unexpected git ' + line)
     if (key.endsWith('--literal-pathspecs diff')) await opts.holdDiff?.current
+    if (key.startsWith('fetch --no-write') && opts.head?.unfetchable) return { value: proc('', 128) }
     if (key.endsWith(':REVIEW.md') && opts.reviewMd !== undefined) return { value: proc(opts.reviewMd) }
     return { value: GIT[key]! }
   })

@@ -73,10 +73,11 @@ function announce($: EngineInterface, before: RunState | null, after: RunState |
 function watchHead($: EngineInterface, before: RunState | null, after: RunState | null) {
   if (!after || after.readOnly || (after.stage !== 'board' && after.stage !== 'preview')) return
   if (before?.runId === after.runId && before.stage === after.stage) return
-  const { runId } = after
-  void readHead(makeIo($), after)
-    .then((moved) => setRun($, (r) => noteHead(r, runId, moved)))
-    .catch((err) => debug($, `PR head not checked: ${errorMessage(err)}`))
+  void checkHead($, after).catch((err) => debug($, `PR head not checked: ${errorMessage(err)}`))
+}
+async function checkHead($: EngineInterface, run: RunState) {
+  const moved = await readHead(makeIo($), run)
+  await setRun($, (r) => noteHead(r, run.runId, moved))
 }
 // The resume pointer, kept with the conversation (a resume or fork brings it back, /clear
 // does not).
@@ -668,7 +669,10 @@ async function press($: EngineInterface, key: string, shown: ShownPreview | null
     else if (key.startsWith('onthread-')) await edit($, (r) => toggleReplyOnThread(r, key.slice('onthread-'.length)))
     else if (key === 'preview') await edit($, backToPreview)
     else if (key === 'post') await post($, shown)
-    else if (key === 'cancel') await cancel($)
+    else if (key === 'check-head') {
+      const run = await getRun($)
+      if (run) await checkHead($, run)
+    } else if (key === 'cancel') await cancel($)
     else if (key === 'skip-challenges') await dispatch($, (r, l) => skipChallenges(r, l))
     else if (key.startsWith('challenge-')) await dispatch($, (r, l) => challenge(r, key.slice('challenge-'.length), l))
     else if (key.startsWith('view-')) {
@@ -892,9 +896,9 @@ export const register: Register = (on, rawOptions: PluginOptions) => {
   on('tool.offer', { tool: 'advisor' }, async (_$, e, next) => (isOurType(e.subagentType) ? { isOffered: false } : next(e)))
 
   // The deposit tools answer themselves. An accepted deposit ends the agent's turn (isEnd,
-  // which counts only at tool.run); the slot still settles on its turn.complete. tool.run is
-  // past the permission check, so the agents' deposits are allowed there; plan mode refuses
-  // them all the same, and the deposit is then taken at tool.call.
+  // which counts only at tool.run); the slot still settles on its turn.complete. tool.run
+  // comes after the permission check, so tool.check allows the agents' deposits; plan mode
+  // refuses them all the same, and the deposit is then taken at tool.call.
   on('tool.check', { tool: ['mcp__pr-review-toolkit__submit_findings', 'mcp__pr-review-toolkit__submit_followup', 'mcp__pr-review-toolkit__submit_refutation'] },
     async (_$, e, next) => (e.agentId ? { decision: 'allow' } : next(e)))
   on('tool.call', { tool: ['mcp__pr-review-toolkit__submit_findings', 'mcp__pr-review-toolkit__submit_followup', 'mcp__pr-review-toolkit__submit_refutation'] }, async ($, e, next) => {

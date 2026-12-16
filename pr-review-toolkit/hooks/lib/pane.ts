@@ -453,6 +453,7 @@ function headNotes(run: RunState): ViewNode[] {
   return [
     warn(`The PR head moved to ${moved.sha.slice(0, 7)} since this review of ${reviewed}. ${says}`),
     ...(run.stage === 'preview' && !blocker && !accepted ? [deliberate(POST_PAST + moved.sha, 'Post on the reviewed commit')] : []),
+    ...('unread' in moved ? [deliberate('check-head', 'Check the PR head again')] : []),
   ]
 }
 function mergeNotes(run: RunState): ViewNode[] {

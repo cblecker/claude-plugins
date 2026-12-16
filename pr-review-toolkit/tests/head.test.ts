@@ -6,7 +6,7 @@ import { HEAD, runOf } from './fixtures'
 const NEW = 'c'.repeat(40)
 const run = runOf({ stage: 'board', diff: { nameStatus: 'M\ta.go\nM\tb.go\n', numstat: '', shortstat: '' } })
 
-// The PR's head as GitHub answers it (an Error is a failed read), git failing on the subcommand `fails`.
+// The PR's head as GitHub answers it (an Error is a failed read), git exiting 1 on the subcommand `fails`.
 function stub(head: string | Error, fails?: string) {
   const git: string[] = []
   const io: Io = {
@@ -27,10 +27,11 @@ test('readHead: the head is where it was, moved on with the PR files that change
   const moved = stub(NEW)
   expect(await readHead(moved.io, run)).toEqual({ sha: NEW, rewritten: false, changed: ['b.go'] })
   expect(moved.git.slice(0, 2)).toEqual(['fetch --no-write-fetch-head origin refs/pull/1/head', `merge-base --is-ancestor ${HEAD} ${NEW}`])
-  // Anything git cannot tell counts as rewritten.
-  for (const fails of ['--is-ancestor', 'fetch', '--name-only']) expect(await readHead(stub(NEW, fails).io, run)).toEqual({ sha: NEW, rewritten: true })
+  expect(await readHead(stub(NEW, '--is-ancestor').io, run)).toEqual({ sha: NEW, rewritten: true })
+  // A git failure is not a rewritten branch.
+  for (const fails of ['fetch', '--name-only']) expect(await readHead(stub(NEW, fails).io, run)).toEqual({ sha: NEW, unread: expect.stringContaining('failed') })
   const option = stub('--upload-pack=x')
-  expect(await readHead(option.io, run)).toEqual({ sha: '--upload-pack=x', rewritten: true })
+  expect(await readHead(option.io, run)).toEqual({ sha: '--upload-pack=x', unread: expect.any(String) })
   expect(option.git).toEqual([])
   await expect(readHead(stub(new Error('server gone')).io, run)).rejects.toThrow('server gone')
 })

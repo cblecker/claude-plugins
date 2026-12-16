@@ -218,7 +218,8 @@ function planBlockers(run: RunState): string[] {
 export function postPastBlocker(run: RunState): string | null {
   const moved = run.headMoved
   if (!moved) return null
-  if (moved.rewritten) return 'The reviewed commit is no longer in the branch, or the new commits could not be read. Check out the new head and run /review-pr again.'
+  if ('unread' in moved) return `The new commits could not be read (${moved.unread}).`
+  if (moved.rewritten) return 'The reviewed commit is no longer in the branch. Check out the new head and run /review-pr again.'
   const files = [...new Set(run.plan?.lineComments.map((c) => c.path))].filter((path) => moved.changed.includes(path))
   return files.length ? `The new commits changed ${files.join(', ')}, so comments there would land on the wrong lines. Ask Claude to draft them as review-body comments, or check out the new head and run /review-pr again.` : null
 }
