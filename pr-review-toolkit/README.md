@@ -191,7 +191,10 @@ review text are never opened from the pane.
 | Try again                | On a failed or cancelled review: start it over                                                                                    |
 
 Claude reads any item in full with the `get_finding` tool, so a typed question
-about `F3` works without the pane.
+about `F3` works without the pane. With `update_review` it changes the review
+when you ask: "dismiss F3", "select P1", "approve this with `/hold`", "draft
+these". It follows the buttons' rules, says what it refused and why, and cannot
+post.
 
 Every degraded step is disclosed in the pane: a selection that fell back to all
 lenses, a lens or the verifier that did not report, threads or reviews that
@@ -204,7 +207,7 @@ that could not be read, a delta that could not be determined.
 (`prompts/drafting.md`) and the last few examples of how you reworded earlier
 drafts before posting them, with what you asked for in Reword. Claude calls
 `set_drafts` once, covering every selected id; the mod answers `accepted` or
-what to fix. Claude only drafts: the review event is chosen in the pane, and
+what to fix. Claude sets the review event or body text only when you ask, and
 nothing posts from the conversation.
 
 **Preview.** Accepting the drafts fixes the posting plan, and the pane shows
@@ -218,6 +221,12 @@ would stay collapsed, so by default it posts as a new comment that links the
 thread: on the finding's own line, or else as a comment on the thread's file or
 in the review body. Its **reply on the thread instead** button switches it back.
 Reword sends your instruction to Claude; Edit returns to the board.
+
+The **Review body** field holds text of your own that is about no one finding,
+such as `/hold`. It opens the review body, on an approval too; Enter saves it,
+Shift+Enter starts a new line, and saving it empty clears it. An event or body
+text that came from chat is marked "set from chat" until you press an event
+button or save the field.
 
 **Post.** **Post this review** is the sole approval and has no single-key
 shortcut. It posts the preview you were looking at, and refuses if it changed

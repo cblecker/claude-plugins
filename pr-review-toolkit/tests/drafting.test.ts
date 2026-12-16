@@ -153,10 +153,18 @@ test('a plan checked against another head or range is refused', () => {
   expect(acceptDrafts({ ...run, mergeBase: '0000000' }, [line, reply], plan).answer).toMatch(/^rejected: the review changed/)
 })
 
+test('a plan built with older review body text is refused, to be sent again', () => {
+  const r = { ...run, bodyNote: '/hold' }
+  const out = acceptDrafts(r, [line, reply], plan)
+  expect(out.answer).toBe('rejected: the review body text changed while the drafts were being checked. Call set_drafts again with the same drafts.')
+  expect(out.run).toBe(r)
+  expect(acceptDrafts(r, [line, reply], { ...plan, bodyNote: '/hold' }).answer).toMatch(/^accepted/)
+})
+
 test('draftsRejection: the refusal acceptDrafts would give, or null', () => {
   expect(draftsRejection(run, [line, reply])).toBe(null)
   expect(draftsRejection(null, [line, reply])).toBe('rejected: no review board is open. ' + NO_RETRY)
-  expect(draftsRejection({ ...run, stage: 'done' }, [line, reply])).toBe('rejected: no drafts are being collected right now. ' + NO_RETRY)
+  expect(draftsRejection({ ...run, stage: 'done' }, [line, reply])).toMatch(/^rejected: no drafts are being collected right now\..*update_review/)
   expect(draftsRejection(run, [line])).toBe('rejected: missing drafts for: P2. Call set_drafts again.')
 })
 
@@ -164,7 +172,7 @@ test('set_drafts is refused in any other stage, leaving the run as it was', () =
   for (const stage of ['finding', 'board', 'posting', 'done', 'failed']) {
     const r = { ...run, stage, drafts: [{ id: 'old' }] }
     const out = acceptDrafts(r, [line, reply])
-    expect(out.answer).toBe('rejected: no drafts are being collected right now. ' + NO_RETRY)
+    expect(out.answer).toMatch(/^rejected: no drafts are being collected right now\..*update_review/)
     expect(out.run).toBe(r)
   }
 })

@@ -228,6 +228,13 @@ the sole approval and has no single-key shortcut: a pane that holds the keyboard
 presses buttons by hotkey, and the pane takes the keyboard only from the
 person's own `/review-board`.
 
+Chat can change the review as the buttons do, the event and body text included
+(`update_review`), but it cannot post. The conversation has read PR text, which
+may carry instructions, so the press stays the person's, and what chat set is
+marked in the preview until the person confirms it. The review's agents are
+refused the tool. An edit to the body text rebuilds the plan, and a plan built
+with other text than the run holds does not post.
+
 Posting is cautious about what it cannot confirm. GitHub's MCP server reports
 transport failures and some 5xx answers given after GitHub acted as errors like
 any refusal, so a write counts as refused only on a 4xx. A reply or a

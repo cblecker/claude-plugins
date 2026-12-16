@@ -84,6 +84,8 @@ export type PostingPlan = {
   replies: PlannedReply[]; lineComments: PlannedLineComment[]
   body: string; bodyCovers: string[]; moved: MovedDraft[]; alreadyPosted: string[]
   newThreads?: { id: string; commentId: number }[]
+  // The run's bodyNote this plan was built with: the first text of `body`, covering no id.
+  bodyNote?: string
 }
 // Where a run stands. The first five are the working stages: the review is still being made.
 export type Stage = 'preparing' | 'selecting' | 'finding' | 'grouping' | 'challenging' | 'board' | 'drafting' | 'preview' | 'posting' | 'done' | 'failed'
@@ -168,6 +170,10 @@ export type RunState = {
   plan?: PostingPlan
   // Reply drafts on a resolved thread the person chose to post on that thread, not as a new comment.
   replyOnThread?: string[]
+  // Review body text of the person's own, about no item: it opens the review body.
+  bodyNote?: string
+  // What chat set (update_review) and the person has not confirmed in the pane.
+  fromChat?: { event?: true; body?: true }
   // Where this run's record is written (the plugin data folder); absent when it is not.
   recordDir?: string
   // Set on a run restored by --resume whose checkout is gone or has moved: the board is

@@ -123,6 +123,13 @@ test('the review body keeps draft order: body drafts as written, moved line draf
   expect(plan.bodyCovers).toEqual(['F3', 'F2', 'F1'])
 })
 
+test('the body note opens the review body, before drafts and moved comments, covering no id', () => {
+  const plan = planPosting({ ...baseRun, bodyNote: '/hold\nuntil Monday' }, [lineOut, { id: 'F1', kind: 'body', body: 'second' }], { 'b.go': [] })
+  expect(plan.body).toBe('/hold\nuntil Monday\n\n`b.go:40`: out\n\nsecond')
+  expect(plan.bodyCovers).toEqual(['F2', 'F1'])
+  expect(plan.bodyNote).toBe('/hold\nuntil Monday')
+})
+
 test('a reply carries its target, the ids it covers, and the thread it lands on', () => {
   const plan = planPosting({ ...baseRun, selected: ['F3', 'F4', 'P1'], replyOnThread: ['F3'] }, [
     { id: 'F3', kind: 'reply', commentId: 7, body: 'r3' },
@@ -602,6 +609,23 @@ test('an approval that did not post after its replies did can still be posted', 
   expect(postingBlockers({ ...run, stage: 'done' })).toEqual(['Posting finished; see the result above.'])
   // With Comment chosen, replies alone submit no review: everything has posted.
   expect(postingBlockers({ ...run, event: 'COMMENT' })).toEqual(['Everything in this preview has been posted.'])
+})
+
+test('a body note posts alone, with an approval, and after its preview\'s replies posted', async () => {
+  for (const [event, drafts, posted] of [['COMMENT', [], []], ['APPROVE', [], []], ['COMMENT', [merged], ['F4', 'P1']]] as const) {
+    const run = planned([...drafts], {}, { bodyNote: '/hold', event, posted: [...posted] })
+    const left = { ...run, plan: planPosting({ ...run, posted: [] }, [...drafts], {}) }
+    expect(postingBlockers(left)).toEqual([])
+    const g = github()
+    expect((await postReview(g.io, left)).finished).toBe(true)
+    expect(wrote(g.keys())).toEqual(['pull_request_review_write:create'])
+    expect(g.call('pull_request_review_write:create')!.args).toMatchObject({ event, body: '/hold' })
+  }
+})
+
+test('a plan built with other body text than the run holds does not post', () => {
+  const run = { ...planned([lineIn]), bodyNote: '/hold' }
+  expect(postingBlockers(run)[0]).toMatch(/^The review body changed since this preview was built/)
 })
 
 test('after a partial post, a reword cannot tie the posted item to one still to post', () => {
