@@ -377,6 +377,7 @@ test('a moved head: the board warns, the preview offers to post on the reviewed 
   const accepted = applyKey(run, key)!
   expect(accepted).toMatchObject({ stage: 'preview', postPast: OLD })
   expect(accepted.error).toBeUndefined()
+  expect(applyKey({ ...run, error: 'Delete the pending review on GitHub.' }, key)!.error).toBe('Delete the pending review on GitHub.')
   expect(keysOf(accepted)).toContain('post')
   expect(keysOf(accepted)).not.toContain(key)
   expect(textOf(accepted)).toContain('The review posts on aaaaaaa.')

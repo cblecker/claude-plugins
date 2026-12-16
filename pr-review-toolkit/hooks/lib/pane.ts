@@ -6,7 +6,7 @@ import { inFlight, isOnBoard } from './types'
 import { replyTarget, rulesBlock, selectedItem, SET_DRAFTS_RETRY } from './drafting'
 import { orderedCandidates } from './synthesis'
 import { totals } from './record'
-import { hasReviewContent, planPosting, postingBlockers, postPastBlocker, replyThreadText, reviewCovers, submittedEvent } from './posting'
+import { hasReviewContent, MOVED_HEAD, planPosting, postingBlockers, postPastBlocker, replyThreadText, reviewCovers, submittedEvent } from './posting'
 import { clean, cutAt, oneLine } from './text'
 import { challengeFailure } from './machine'
 import type { ChallengeFailure } from './machine'
@@ -955,8 +955,8 @@ export function setEvent(run: RunState | null, event: ReviewEvent): RunState | n
 // Post on the reviewed commit, past the moved head `sha`. It posts nothing itself.
 export function acceptHead(run: RunState | null, sha: string): RunState | null {
   if (!run || run.stage !== 'preview' || run.headMoved?.sha !== sha || postPastBlocker(run)) return run
-  const { error: _error, ...rest } = run
-  return { ...rest, postPast: sha }
+  const { error, ...rest } = run
+  return { ...rest, postPast: sha, ...(error && error !== MOVED_HEAD ? { error } : {}) }
 }
 
 // The review body's own text, set in the preview's input or from chat; empty clears it. On

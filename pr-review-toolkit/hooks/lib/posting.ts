@@ -19,7 +19,7 @@ export type HunksByPath = Record<string, Hunks | null>
 export type PostResult = { posted: string[]; error?: string; log: string[]; finished: boolean; headMoved?: HeadMoved }
 
 const GIT_TIMEOUT_MS = 120000
-const MOVED_HEAD = 'The PR head moved, so nothing was posted.'
+export const MOVED_HEAD = 'The PR head moved, so nothing was posted.'
 
 export function inDiff(hunks: Hunks, line: number): boolean {
   return hunks.some(([a, b]) => line >= a && line <= b)
