@@ -23,6 +23,10 @@ const GIT: Record<string, ReturnType<typeof proc>> = {
   'config --get-regexp': proc('', 1),
   'status --porcelain': proc(''),
   'fetch origin refs/heads/main': proc(''),
+  // The PR's head moved: the reviewed commit is still in the branch.
+  'fetch --no-write-fetch-head origin refs/pull/1/head': proc(''),
+  'merge-base --is-ancestor': proc(''),
+  [`show ${MB}:REVIEW.md`]: proc('', 128),
   [`merge-base FETCH_HEAD ${HEAD}`]: proc(MB + '\n'),
   [`rev-list --count ${HEAD}..FETCH_HEAD`]: proc('0\n'),
   '-c core.quotePath=false diff --name-status': proc('M\ta.go\nM\tb.go\n'),
@@ -74,8 +78,9 @@ export type World = {
 // refusing to send it. `readOnly.current` refuses every write and removal in the data folder.
 // `holdDiff`: the same as `holdModel` for the plan's anchor diffs.
 // `github`: its MCP server throws as an unconnected one for that many calls, `$.mcp.connect`
-// answering `reason`.
-export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string, model: string) => string | null; readOnly?: { current: boolean }; holdDiff?: { current?: Promise<unknown> }; github?: { callsUntilUp: number; reason?: 'failed' | 'auth' } } = {}): World {
+// answering `reason`. `head`: the PR's head commit on GitHub, HEAD when absent. `reviewMd`: the
+// REVIEW.md at the merge base.
+export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string, model: string) => string | null; readOnly?: { current: boolean }; holdDiff?: { current?: Promise<unknown> }; github?: { callsUntilUp: number; reason?: 'failed' | 'auth' }; head?: { current: string }; reviewMd?: string } = {}): World {
   const w: World = {
     opened: [], writes: [], prompts: [], logged: [], toasts: [], notified: [], renamed: [], models: [], spawns: [], ended: {}, stopped: [], types: [], viewed: [], files: {},
     agent: (tail) => { const s = w.spawns.filter((x) => x.name.endsWith('-' + tail)).at(-1); if (!s) throw new Error('no agent ' + tail); return s.agentId },
@@ -85,6 +90,7 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
     const key = GIT_KEYS.find((k) => line === k || line.startsWith(k + ' '))
     if (!key) throw new Error('unexpected git ' + line)
     if (key.endsWith('--literal-pathspecs diff')) await opts.holdDiff?.current
+    if (key.endsWith(':REVIEW.md') && opts.reviewMd !== undefined) return { value: proc(opts.reviewMd) }
     return { value: GIT[key]! }
   })
   on('mcp.call', async (_$, e) => {
@@ -92,7 +98,8 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
     const key = typeof e.args.method === 'string' ? `${e.tool}:${e.args.method}` : e.tool
     if (!(key in GITHUB)) throw new Error('unexpected tool ' + key)
     if (WRITES.includes(key)) { w.writes.push({ key, args: e.args }); await opts.hold }
-    return { value: { content: [{ type: 'text' as const, text: JSON.stringify(GITHUB[key]) }], isError: false } }
+    const answer = key === 'pull_request_read:get' && opts.head ? { ...(GITHUB[key] as object), head: { ref: 'feat/x', sha: opts.head.current } } : GITHUB[key]
+    return { value: { content: [{ type: 'text' as const, text: JSON.stringify(answer) }], isError: false } }
   })
   on('mcp.connect', async (_$, e) => ({ value: opts.github && opts.github.callsUntilUp > 0 ? { isConnected: false as const, reason: opts.github.reason ?? 'failed', message: 'the server needs sign-in' } : { isConnected: true as const, server: e.server } }))
   const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }

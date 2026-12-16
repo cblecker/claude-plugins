@@ -362,6 +362,40 @@ test('preview view: what posts, the tally, event choice, post and edit', () => {
   expect(postingBlockers(run)).toEqual([])
 })
 
+test('a moved head: the board warns, the preview offers to post on the reviewed commit, and says what that leaves out', () => {
+  const headMoved = { sha: OLD, rewritten: false as const, changed: ['a.go'] }
+  const key = `post-past-${OLD}`
+  expect(textOf(onBoard({ headMoved }))).toContain('The PR head moved to ccccccc since this review of aaaaaaa. You can still draft')
+  expect(keysOf(onBoard({ headMoved }))).not.toContain(key)
+  const run = onPreview({ headMoved, error: 'The PR head moved, so nothing was posted.' })
+  expect(keysOf(run)).toContain(key)
+  expect(keysOf(run)).not.toContain('post')
+  const button = findNode(view(run), key)
+  expect(button?.type === 'Button' && button.props.hotkey).toBeUndefined()
+  // A press accepts the head it was drawn for, and posts nothing.
+  expect(applyKey(run, `post-past-${MB}`)).toBe(run)
+  const accepted = applyKey(run, key)!
+  expect(accepted).toMatchObject({ stage: 'preview', postPast: OLD })
+  expect(accepted.error).toBeUndefined()
+  expect(keysOf(accepted)).toContain('post')
+  expect(keysOf(accepted)).not.toContain(key)
+  expect(textOf(accepted)).toContain('The review posts on aaaaaaa.')
+  expect(textOf(accepted)).not.toContain('not reviewed')
+  expect(textOf({ ...accepted, event: 'APPROVE' })).toContain('The newer commits were not reviewed.')
+})
+
+test('a moved head the review cannot post past offers no button and says what to do', () => {
+  for (const [headMoved, says] of [
+    [{ sha: OLD, rewritten: true as const }, 'Check out the new head and run /review-pr again.'],
+    [{ sha: OLD, rewritten: false as const, changed: ['b.go'] }, 'The new commits changed b.go, so comments there would land on the wrong lines.'],
+  ] as const) {
+    const run = onPreview({ headMoved: headMoved as RunState['headMoved'] })
+    expect(textOf(run)).toContain(says)
+    expect(keysOf(run)).not.toContain(`post-past-${OLD}`)
+    expect(applyKey(run, `post-past-${OLD}`)).toBe(run)
+  }
+})
+
 test('preview view: a review event is required for line and body content', () => {
   const run = onPreview({ event: null })
   expect(keysOf(run)).not.toContain('post')

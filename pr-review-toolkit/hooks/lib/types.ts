@@ -1,7 +1,7 @@
 // The types are written once, in types/index.d.ts: the engine requires that
 // contract to be self-contained (it declares PluginState, so it cannot import
 // from here). This file re-exports them so the hooks import from './types'.
-export type { Severity, Location, Finding, QuoteCheck, CandidateCheck, Candidate, Reply, Thread, ReviewState, Review, Delta, ReviewSummary, FollowUpContext, VerdictStatus, Verdict, FollowUpItem, SlotRole, SlotStatus, Usage, Slot, RefuteVerdict, CounterQuote, Refutation, ChallengeState, GroupOverlap, Group, Draft, ReviewEvent, PlannedReply, PlannedLineComment, MovedDraft, PostingPlan, Stage, ChangeSummary, ReviewOverlap, ItemVerdict, BoardItem, BoardSection, FollowUpBoard, LensSelection, ReviewMeta, Board, PrMeta, Scope, PriorFinding, RunState, ResumePointer } from '../../types/index'
+export type { Severity, Location, Finding, QuoteCheck, CandidateCheck, Candidate, Reply, Thread, ReviewState, Review, Delta, ReviewSummary, FollowUpContext, VerdictStatus, Verdict, FollowUpItem, SlotRole, SlotStatus, Usage, Slot, RefuteVerdict, CounterQuote, Refutation, ChallengeState, GroupOverlap, Group, Draft, ReviewEvent, PlannedReply, PlannedLineComment, MovedDraft, PostingPlan, Stage, ChangeSummary, ReviewOverlap, ItemVerdict, BoardItem, BoardSection, FollowUpBoard, LensSelection, ReviewMeta, Board, PrMeta, Scope, HeadMoved, PriorFinding, RunState, ResumePointer } from '../../types/index'
 import type { Group, RunState, Slot } from '../../types/index'
 
 // The stages in which the review is still being made.

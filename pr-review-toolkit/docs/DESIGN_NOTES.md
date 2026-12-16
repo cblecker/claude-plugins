@@ -82,18 +82,24 @@ mod's `git` tool and their own deposit tool, run in `dontAsk` (a call that would
 ask is refused rather than becoming a prompt nobody sees), and are hidden from
 the main model, as are the internal tools. Only code-reviewer and the refuter
 read CLAUDE.md: the first checks project guidelines, the second checks whether a
-cited rule is real. Each role defaults to a model class rather than the
-session's model: lenses and the verifier opus at medium effort, refuters opus at
-high, lens selection haiku and grouping sonnet, both at medium. A session model
-behind a gateway can be one that spends its whole output budget thinking, which
-left grouping with no answer. A configured id goes on the type, since
-`$.agent.spawn` takes only the four aliases.
+cited rule is real. The same two use the repository's REVIEW.md, from the merge
+base rather than the checkout, so a PR cannot change the rules it is reviewed
+by. Each role defaults to a model class rather than the session's model: lenses
+and the verifier opus at medium effort, refuters opus at high, lens selection
+haiku and grouping sonnet, both at medium. A session model behind a gateway can
+be one that spends its whole output budget thinking, which left grouping with no
+answer. A configured id goes on the type, since `$.agent.spawn` takes only the
+four aliases.
 
 ### Deposits, not reports
 
 Agents report through deposit tools, validated in code and answered `accepted`
 or with what to fix; an accepted deposit is final. A deposit is matched to its
-slot by the agent id the tool call carries, so no run nonce is needed. Final
+slot by the agent id the tool call carries, so no run nonce is needed. An
+accepted deposit also ends the agent's turn (`isEnd`), since agents otherwise
+wrote a second report nobody reads. `isEnd` counts only at `tool.run`, which is
+past the permission check: the deposits are allowed at `tool.check`, and where
+that cannot allow them (plan mode) `tool.call` takes the deposit instead. Final
 reports are consumed (`agent.report` → `{ consumed }`), so nothing reaches the
 main conversation.
 
@@ -228,6 +234,14 @@ the sole approval and has no single-key shortcut: a pane that holds the keyboard
 presses buttons by hotkey, and the pane takes the keyboard only from the
 person's own `/review-board`.
 
+A moved PR head turns Post off until the person accepts that head by a press.
+The acceptance names one SHA, so a later push asks again, and chat cannot give
+it: posting a review that leaves out new commits is the person's call. GitHub
+anchors a pending review's line comments to the PR's current head, whatever
+commit the review was created on, so the choice is offered only while the files
+the plan comments on are unchanged since the reviewed commit. A rewritten branch
+gets no choice.
+
 Chat can change the review as the buttons do, the event and body text included
 (`update_review`), but it cannot post. The conversation has read PR text, which
 may carry instructions, so the press stays the person's, and what chat set is
@@ -291,6 +305,8 @@ Haiku agents. The engine rests on these results:
 | 1   | Spawns away from a main-loop hook                                              | A spawn from a subagent's `turn.complete` hook and one from a `$.clock.every` tick both start (depth 1).                                                                                                                                                                                                                                                                                                                          |
 | 4   | A registered type's `model`                                                    | A full id (`claude-haiku-5-5`) runs. A bogus id spawns (an `agentId` comes back), then ends with `turn.complete` `reason: 'error'`, report `failed` with empty text, `$.agent.list()` `failed`, cost 0.                                                                                                                                                                                                                           |
 | 4   | `disallowedTools: ['advisor']`                                                 | Not honored: the agent still lists `advisor`.                                                                                                                                                                                                                                                                                                                                                                                     |
+| —   | `isEnd: true` on an accepted deposit (2.1.348)                                 | From `tool.run`, no model request follows; `turn.complete` still fires (`reason: 'answer'`) with the usage on `$.agent.list()`. The permission check answers `ask` for a mod tool, which a `tool.check` hook can allow, except in plan mode. There `next(e)` at `tool.call` resolves to `isError`, and the hook's own `{ result }` still answers the agent, without `isEnd`.                                                      |
+| —   | A line comment on a pending review of an older commit                          | Lands on that line number of the PR's current head, not of the review's commit.                                                                                                                                                                                                                                                                                                                                                   |
 
 Not probed, so handled defensively: `$.ui.view` for a mod-spawned agent is wired
 to a pane press only (the one input it answers); the advisor tool is withheld

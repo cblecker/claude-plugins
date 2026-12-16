@@ -11,7 +11,7 @@ voice, preview exactly what will post, and post with one deliberate press.
 
 ## Requirements
 
-- **Claude Code 2.1.337 or later, in the terminal.** No plugin manifest field
+- **Claude Code 2.1.348 or later, in the terminal.** No plugin manifest field
   can state a minimum version, so it is stated here.
 - **Personal machines only.** Managed settings that set `allowedMcpServers`
   withhold the mod's tools, and `allowManagedModsOnly` refuses the mod.
@@ -86,16 +86,20 @@ ends without an accepted report is named on the board as missing coverage.
 
 ### Lenses
 
-| Lens                  | Runs when                                                |
-| --------------------- | -------------------------------------------------------- |
-| code-reviewer         | Always; the only lens that reads the project's CLAUDE.md |
-| silent-failure-hunter | Error handling, retries, fallbacks                       |
-| pr-test-analyzer      | Functional code that should have tests                   |
-| comment-analyzer      | Docs, comments, docstrings                               |
-| type-design-analyzer  | Type definitions in typed languages                      |
-| security-reviewer     | Auth, crypto, tokens, input at trust boundaries          |
-| api-compat-reviewer   | Public APIs, exports, schemas                            |
-| concurrency-reviewer  | Locks, channels, async, parallel code                    |
+| Lens                  | Runs when                                                              |
+| --------------------- | ---------------------------------------------------------------------- |
+| code-reviewer         | Always; the only lens that reads the project's CLAUDE.md and REVIEW.md |
+| silent-failure-hunter | Error handling, retries, fallbacks                                     |
+| pr-test-analyzer      | Functional code that should have tests                                 |
+| comment-analyzer      | Docs, comments, docstrings                                             |
+| type-design-analyzer  | Type definitions in typed languages                                    |
+| security-reviewer     | Auth, crypto, tokens, input at trust boundaries                        |
+| api-compat-reviewer   | Public APIs, exports, schemas                                          |
+| concurrency-reviewer  | Locks, channels, async, parallel code                                  |
+
+`REVIEW.md`, at the repository root, holds the repository's review guidelines.
+It is read from the merge base, so a PR that edits it is reviewed under the old
+one.
 
 The personas are in `lenses/`; `lenses/UPSTREAM.json` records the upstream file
 each derives from, and a weekly check fails when one changes. A selection that
@@ -230,10 +234,17 @@ until you press an event button or save the field.
 
 **Post.** **Post this review** is the sole approval and has no single-key
 shortcut. It posts the preview you were looking at, and refuses if it changed
-since the pane drew it. The mod re-reads the PR first and stops if its head
-moved. Replies post first, then the review, pinned to the reviewed head. Posting
-is cautious about what it cannot confirm: a write that may have gone through is
-never sent again, and the pane tells you to check the PR.
+since the pane drew it. Replies post first, then the review, pinned to the
+reviewed head. Posting is cautious about what it cannot confirm: a write that
+may have gone through is never sent again, and the pane tells you to check the
+PR.
+
+**When the PR head moves.** The mod checks the head when the board or the
+preview opens and again before it posts, and Post is off once it has moved.
+**Post on the reviewed commit** in the preview turns it back on for that new
+head; another push asks again. It is not offered when the branch was rewritten,
+or when the new commits changed a file the review comments on, since GitHub
+would put those comments on the new lines. The preview then says what to do.
 
 ## Resume and recovery
 
@@ -277,9 +288,9 @@ turns the pane starts (Draft, Reword, Ask Claude) are ordinary Claude turns
 under your permission mode.
 
 The mod's own git commands are read-only except
-`git fetch origin refs/heads/<base>`, and on a follow-up a fetch of the commit
-you last reviewed, when it is missing. It never touches the working tree or
-index.
+`git fetch origin refs/heads/<base>`, a fetch of `refs/pull/<n>/head` when the
+PR head has moved, and on a follow-up a fetch of the commit you last reviewed,
+when it is missing. It never touches the working tree or index.
 
 GitHub MCP reads: `get_me`, `list_pull_requests`, and `pull_request_read`
 (`get`, `get_review_comments`, `get_reviews`; `get_comments` for

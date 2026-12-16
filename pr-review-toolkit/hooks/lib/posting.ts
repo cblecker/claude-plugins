@@ -1,7 +1,7 @@
 import type { Io, McpResult } from './io'
-import type { Draft, PlannedReply, PostingPlan, ReviewEvent, RunState } from './types'
+import type { Draft, HeadMoved, PlannedReply, PostingPlan, ReviewEvent, RunState } from './types'
 import { parseDeltaHunks, SHA_RE } from './followup'
-import { mcpJson } from './github'
+import { currentHead, movedTo } from './head'
 import { replyTarget, selectedItem } from './drafting'
 import { errorMessage } from './text'
 import { threadUrl } from './links'
@@ -15,10 +15,11 @@ export type Hunks = [number, number][]
 export type HunksByPath = Record<string, Hunks | null>
 // finished: nothing more should be posted for this plan, because everything posted or
 // because the last write's outcome is unknown (it may have posted, so it is not resent).
-export type PostResult = { posted: string[]; error?: string; log: string[]; finished: boolean }
+// headMoved: what stopped the post, when that was a moved head.
+export type PostResult = { posted: string[]; error?: string; log: string[]; finished: boolean; headMoved?: HeadMoved }
 
 const GIT_TIMEOUT_MS = 120000
-const MOVED_HEAD = 'The PR head moved since the review; re-run on the new head.'
+const MOVED_HEAD = 'The PR head moved, so nothing was posted.'
 
 export function inDiff(hunks: Hunks, line: number): boolean {
   return hunks.some(([a, b]) => line >= a && line <= b)
@@ -211,6 +212,17 @@ function planBlockers(run: RunState): string[] {
   return replies.length || submittedEvent(run) ? [] : ['Nothing to post: approve without comments, or select items and draft them.']
 }
 
+// Why this review cannot post on the commit it reviewed now that the PR's head has moved,
+// or null when it can. GitHub places a pending review's comments on the head's lines,
+// whatever commit the review names, so their files must be as they were reviewed.
+export function postPastBlocker(run: RunState): string | null {
+  const moved = run.headMoved
+  if (!moved) return null
+  if (moved.rewritten) return 'The reviewed commit is no longer in the branch, or the new commits could not be read. Check out the new head and run /review-pr again.'
+  const files = [...new Set(run.plan?.lineComments.map((c) => c.path))].filter((path) => moved.changed.includes(path))
+  return files.length ? `The new commits changed ${files.join(', ')}, so comments there would land on the wrong lines. Ask Claude to draft them as review-body comments, or check out the new head and run /review-pr again.` : null
+}
+
 // Why the post button is off (empty when posting may start). Posting starts only from
 // the preview.
 export function postingBlockers(run: RunState | null): string[] {
@@ -219,6 +231,7 @@ export function postingBlockers(run: RunState | null): string[] {
   if (run.stage === 'done') return ['Posting finished; see the result above.']
   if (run.stage !== 'preview') return ['Posting starts from the preview.']
   if (run.readOnly) return [run.readOnly]
+  if (run.headMoved && (run.postPast !== run.headMoved.sha || postPastBlocker(run))) return ['The PR head moved since this review; see the warning in the preview.']
   return planBlockers(run)
 }
 
@@ -254,7 +267,7 @@ export function finishPosting(run: RunState | null, claimed: RunState, out: Post
   const selected = run.selected.filter((id) => !out.posted.includes(id))
   if (run.stage !== 'posting') return { ...run, posted, selected }
   const { error: _lastError, ...rest } = run
-  return { ...rest, posted, selected, stage: out.finished ? 'done' : 'preview', ...(out.error ? { error: out.error } : {}) }
+  return { ...rest, posted, selected, stage: out.finished ? 'done' : 'preview', ...(out.error ? { error: out.error } : {}), ...(out.headMoved ? { headMoved: out.headMoved } : {}) }
 }
 
 // A 4xx refusal in an error text: GitHub validated the request and turned it down. URLs
@@ -282,7 +295,8 @@ const ids = (covers: string[]): string => covers.join(', ')
 // The thread a reply goes to, as the preview and the posting log name it.
 export const replyThreadText = (r: PlannedReply): string => (r.threadPath ? `the thread on ${r.threadPath}${r.threadLine ? `:${r.threadLine}` : ''}` : `comment ${r.commentId}`)
 
-// Post run.plan exactly: re-read the PR and stop if its head moved; post the replies,
+// Post run.plan exactly: re-read the PR and stop if its head is neither the reviewed commit
+// nor the one the person chose to post past; post the replies,
 // then the review (a pending review, its line comments, then submit with the event and
 // body; or, with no line comments, one create with the event). Ids already in run.posted
 // are skipped. A failed reply stops before any review exists; a failed line comment or
@@ -306,16 +320,14 @@ export async function postReview(io: Io, run: RunState): Promise<PostResult> {
     : 'Nothing was posted.'
   const stop = (error: string, finished = false): PostResult => { log.push(error); return { posted, error, log, finished } }
 
-  let current: unknown
+  let current: string
   try {
-    const pr = await mcpJson(io, 'pull_request_read', { method: 'get', ...where })
-    current = pr?.head?.sha
-    if (typeof current !== 'string' || !current) throw new Error('the PR has no head commit')
+    current = await currentHead(io, run)
   } catch (e) {
     return stop(`Could not re-read ${run.handle} before posting: ${errorMessage(e)}. Nothing was posted.`)
   }
-  if (current !== head) return stop(MOVED_HEAD)
-  log.push(`${run.handle} is still at ${head.slice(0, 7)}.`)
+  if (current !== head && current !== run.postPast) return { ...stop(MOVED_HEAD), headMoved: await movedTo(io, run, current) }
+  log.push(current === head ? `${run.handle} is still at ${head.slice(0, 7)}.` : `${run.handle} is at ${current.slice(0, 7)}; posting on the reviewed commit ${head.slice(0, 7)}, as chosen.`)
 
   for (const reply of plan.replies) {
     if (reply.covers.some((id) => run.posted.includes(id))) { log.push(`Skipped the reply for ${ids(reply.covers)}: already posted.`); continue }

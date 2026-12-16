@@ -3,7 +3,7 @@ import type { EngineInterface, ModelEffort, PluginOptions, Register, UiOpenResul
 import type { ResumePointer, RunState } from './lib/types'
 import { isWorking, slotOf } from './lib/types'
 import type { Io } from './lib/io'
-import { applyFindings, applyRefutations, applyVerdicts, FINAL_TEXT_MAX, keepsFinalText, noteFinalText, rejectRefutation, unknownAgent } from './lib/deposit'
+import { ACCEPTED, applyFindings, applyRefutations, applyVerdicts, FINAL_TEXT_MAX, keepsFinalText, noteFinalText, rejectRefutation, unknownAgent } from './lib/deposit'
 import { runNotice, sessionName } from './lib/notify'
 import { githubWait } from './lib/github'
 import { prepareReview } from './lib/prepare'
@@ -13,6 +13,8 @@ import { counterChecks, runChecks } from './lib/checks'
 import { acceptDrafts, cleanDrafts, draftPrompt, draftsRejection, NO_BOARD, selectedItem } from './lib/drafting'
 import { buildPlan, finishPosting, postReview, startPosting, submittedEvent } from './lib/posting'
 import type { PostResult, ShownPreview } from './lib/posting'
+import { noteHead, readHead } from './lib/head'
+import { SHA_RE } from './lib/followup'
 import { cancelRun, INTERRUPTED, recoverPosting } from './lib/cleanup'
 import { applyKey, askPrompt, backToPreview, BODY_KEY, DRAFTING_RULES, drawView, needsPlan, noteText, PANE_ID, planIsStale, rewordPrompt, setBodyNote, startDrafting, startReword, storeRebuiltPlan, toggleReplyOnThread, view } from './lib/pane'
 import { updateAnswer, updateReview } from './lib/update'
@@ -48,6 +50,7 @@ async function setRun($: EngineInterface, fn: (r: RunState | null) => RunState |
   if (!after || after === before) return
   afterWrite($, before, after)
   announce($, before, after)
+  watchHead($, before, after)
   snapshot($, after)
   const file = recordFile(before, after, await $.clock.now().catch(() => 0))
   if (file) void writeRecord($, file)
@@ -64,6 +67,16 @@ function announce($: EngineInterface, before: RunState | null, after: RunState |
   }
   const name = sessionName(before, after)
   if (name) void $.command.run({ command: 'rename', args: name }).catch((err) => debug($, `review session not renamed: ${errorMessage(err)}`))
+}
+// A run that reaches its board or preview, or comes back there, checks whether the PR's head
+// moved meanwhile. A read that fails changes nothing: Post reads it again.
+function watchHead($: EngineInterface, before: RunState | null, after: RunState | null) {
+  if (!after || after.readOnly || (after.stage !== 'board' && after.stage !== 'preview')) return
+  if (before?.runId === after.runId && before.stage === after.stage) return
+  const { runId } = after
+  void readHead(makeIo($), after)
+    .then((moved) => setRun($, (r) => noteHead(r, runId, moved)))
+    .catch((err) => debug($, `PR head not checked: ${errorMessage(err)}`))
 }
 // The resume pointer, kept with the conversation (a resume or fork brings it back, /clear
 // does not).
@@ -428,6 +441,14 @@ function patchOf($: EngineInterface, run: RunState): Promise<string | null> {
   return read
 }
 
+// The repository's review guidelines, from the merge base so a PR cannot change the rules it
+// is reviewed by; '' when there are none or they cannot be read.
+async function guidelinesOf($: EngineInterface, run: RunState): Promise<string> {
+  if (!SHA_RE.test(run.mergeBase)) return ''
+  const r = await makeIo($).run(['git', 'show', `${run.mergeBase}:REVIEW.md`], { cwd: run.checkoutPath, timeoutMs: 30000 }).catch(() => null)
+  return r?.exitCode === 0 ? r.stdout : ''
+}
+
 async function doSpawn($: EngineInterface, runId: string, key: string) {
   const run = await getRun($)
   const slot = run && run.runId === runId ? run.slots[key] : undefined
@@ -437,7 +458,8 @@ async function doSpawn($: EngineInterface, runId: string, key: string) {
   let description: string
   if (slot.role === 'finder') {
     type = lensType(slot.lens!)
-    prompt = finderPrompt(run, await patchOf($, run))
+    const readsGuidelines = ROSTER.some((l) => l.name === slot.lens && l.readsClaudeMd)
+    prompt = finderPrompt(run, await patchOf($, run), readsGuidelines ? await guidelinesOf($, run) : '')
     description = `PR review: ${slot.lens}`
   } else if (slot.role === 'verifier') {
     type = VERIFIER_TYPE
@@ -686,6 +708,34 @@ async function submit($: EngineInterface, key: string, value: string) {
   }
 }
 
+// One deposit, matched to the agent's slot by its id: the answer the agent reads. Checks on
+// new candidates run detached; no agent is spawned from here.
+async function deposit($: EngineInterface, e: { tool: string; agentId?: string }): Promise<string> {
+  let answer = unknownAgent(null)
+  if (e.tool === TOOL.findings) {
+    let added: string[] = []
+    let runId = ''
+    await setRun($, (r) => { const out = applyFindings(r, e.agentId, e); answer = out.answer; added = out.added; runId = r?.runId ?? ''; return out.run })
+    if (added.length) checkDetached($, runId, added)
+    return answer
+  }
+  if (e.tool === TOOL.followup) {
+    await setRun($, (r) => { const out = applyVerdicts(r, e.agentId, e); answer = out.answer; return out.run })
+    return answer
+  }
+  const run = await getRun($)
+  const hit = slotOf(run, e.agentId)
+  if (!run || !hit) return unknownAgent(run)
+  const v = validateRefutations(e, hit[1].groupIds ?? [], run.checkoutPath)
+  if ('errors' in v) {
+    await setRun($, (r) => { const out = rejectRefutation(r, e.agentId, v.errors); answer = out.answer; return out.run })
+    return answer
+  }
+  const checks = await counterChecks(makeIo($), run, v.entries)
+  await setRun($, (r) => { const out = applyRefutations(r, e.agentId, v.entries, checks); answer = out.answer; return out.run })
+  return answer
+}
+
 export const register: Register = (on, rawOptions: PluginOptions) => {
   options = readOptions(rawOptions)
 
@@ -841,35 +891,19 @@ export const register: Register = (on, rawOptions: PluginOptions) => {
   on('tool.offer', { tool: 'mcp__pr-review-toolkit__update_review' }, async (_$, e, next) => (e.agentId ? { isOffered: false } : next(e)))
   on('tool.offer', { tool: 'advisor' }, async (_$, e, next) => (isOurType(e.subagentType) ? { isOffered: false } : next(e)))
 
-  // The deposit tools answer themselves, matched to the agent's slot by its id. Checks on
-  // new candidates run detached; no agent is spawned from here.
-  on('tool.call', { tool: 'mcp__pr-review-toolkit__submit_findings' }, async ($, e) => {
-    let answer = unknownAgent(null)
-    let added: string[] = []
-    let runId = ''
-    await setRun($, (r) => { const out = applyFindings(r, e.agentId, e); answer = out.answer; added = out.added; runId = r?.runId ?? ''; return out.run })
-    if (added.length) checkDetached($, runId, added)
-    return { result: answer }
+  // The deposit tools answer themselves. An accepted deposit ends the agent's turn (isEnd,
+  // which counts only at tool.run); the slot still settles on its turn.complete. tool.run is
+  // past the permission check, so the agents' deposits are allowed there; plan mode refuses
+  // them all the same, and the deposit is then taken at tool.call.
+  on('tool.check', { tool: ['mcp__pr-review-toolkit__submit_findings', 'mcp__pr-review-toolkit__submit_followup', 'mcp__pr-review-toolkit__submit_refutation'] },
+    async (_$, e, next) => (e.agentId ? { decision: 'allow' } : next(e)))
+  on('tool.call', { tool: ['mcp__pr-review-toolkit__submit_findings', 'mcp__pr-review-toolkit__submit_followup', 'mcp__pr-review-toolkit__submit_refutation'] }, async ($, e, next) => {
+    const out = await next(e)
+    return out.deny === undefined && !out.isError ? out : { result: await deposit($, e) }
   })
-  on('tool.call', { tool: 'mcp__pr-review-toolkit__submit_followup' }, async ($, e) => {
-    let answer = unknownAgent(null)
-    await setRun($, (r) => { const out = applyVerdicts(r, e.agentId, e); answer = out.answer; return out.run })
-    return { result: answer }
-  })
-  on('tool.call', { tool: 'mcp__pr-review-toolkit__submit_refutation' }, async ($, e) => {
-    const run = await getRun($)
-    const hit = slotOf(run, e.agentId)
-    if (!run || !hit) return { result: unknownAgent(run) }
-    const v = validateRefutations(e, hit[1].groupIds ?? [], run.checkoutPath)
-    if ('errors' in v) {
-      let answer = ''
-      await setRun($, (r) => { const out = rejectRefutation(r, e.agentId, v.errors); answer = out.answer; return out.run })
-      return { result: answer }
-    }
-    const checks = await counterChecks(makeIo($), run, v.entries)
-    let answer = unknownAgent(null)
-    await setRun($, (r) => { const out = applyRefutations(r, e.agentId, v.entries, checks); answer = out.answer; return out.run })
-    return { result: answer }
+  on('tool.run', { tool: ['mcp__pr-review-toolkit__submit_findings', 'mcp__pr-review-toolkit__submit_followup', 'mcp__pr-review-toolkit__submit_refutation'] }, async ($, e) => {
+    const result = await deposit($, e)
+    return { result, ...(result === ACCEPTED ? { isEnd: true } : {}) }
   })
 
   // The review agents' read-only git, in the run's checkout. Only the run's own agents.

@@ -92,7 +92,7 @@ You are given findings that other reviewers raised on this pull request. Try to 
 - Is it handled elsewhere: a guard, a caller's check, a type, a test?
 - Did this PR introduce or expose it, or was it already there?
 - Does the PR description state an intent that makes it deliberate?
-- If it cites a rule (CLAUDE.md, a style guide, an API contract), is the rule real and does it apply?
+- If it cites a rule (CLAUDE.md, REVIEW.md, a style guide, an API contract), is the rule real and does it apply? REVIEW.md counts as it is at the merge base: git show <merge base>:REVIEW.md.
 - What is the actual blast radius?
 
 Read the code yourself: the finding's own argument is not given to you on purpose. Disprove what you can; where you cannot, say it survived. Be exact: a refutation needs the code that shows it.`
