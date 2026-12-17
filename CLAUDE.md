@@ -65,8 +65,6 @@ root in a flat structure.
   was already bumped. Skip if it was, unless the accumulated changes now warrant
   a higher semver level (e.g., patch already bumped but a new skill was added —
   upgrade to minor)
-- Use plugin-dev skills: `/plugin-dev:create-plugin`,
-  `/plugin-dev:skill-reviewer`, `/plugin-dev:plugin-validator`
 - `.skillsaw.yaml` pins `version` to the skillsaw release the lint workflows
   run. Rules newer than that version are silently skipped, so when Dependabot
   bumps the `stbenjam/skillsaw` actions, bump `version` to match and re-run
