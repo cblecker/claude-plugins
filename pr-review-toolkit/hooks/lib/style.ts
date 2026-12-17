@@ -20,7 +20,7 @@ export type StyleMemory = { v: 1; examples: StyleExample[] }
 
 export function readStyle(value: unknown): StyleMemory {
   const v = value as { v?: unknown; examples?: unknown } | null
-  if (!v || v.v !== 1 || !Array.isArray(v.examples)) return { v: 1, examples: [] }
+  if (v?.v !== 1 || !Array.isArray(v.examples)) return { v: 1, examples: [] }
   return {
     v: 1,
     examples: v.examples

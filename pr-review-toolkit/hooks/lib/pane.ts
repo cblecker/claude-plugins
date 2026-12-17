@@ -271,7 +271,7 @@ const FOLLOW_UP: Record<VerdictStatus, Span> = {
 // whether it can post as a reply there.
 export function overlapTag(item: BoardItem): string | null {
   const o = item.existingReviewOverlap
-  if (!o || o.status !== 'overlaps') return null
+  if (o?.status !== 'overlaps') return null
   const state = resolvedWord(o.isResolved)
   let tag: string
   if (item.followUpItemId) tag = `↳ follows up ${item.followUpItemId} (your thread${state ? ', ' + state : ''})`
@@ -1200,13 +1200,13 @@ export function approveWithoutComments(run: RunState | null): RunState | null {
 }
 
 export function setEvent(run: RunState | null, event: ReviewEvent): RunState | null {
-  if (!run || run.stage !== 'preview' || (run.event === event && !run.fromChat?.event) || !eventAllowed(run, event)) return run
+  if (run?.stage !== 'preview' || (run.event === event && !run.fromChat?.event) || !eventAllowed(run, event)) return run
   return { ...unmarked(run, 'event'), event }
 }
 
 // Post on the reviewed commit, past the moved head `sha`. It posts nothing itself.
 export function acceptHead(run: RunState | null, sha: string): RunState | null {
-  if (!run || run.stage !== 'preview' || run.headMoved?.sha !== sha || postPastBlocker(run)) return run
+  if (run?.stage !== 'preview' || run.headMoved?.sha !== sha || postPastBlocker(run)) return run
   const { error, ...rest } = run
   return { ...rest, postPast: sha, ...(error && error !== MOVED_HEAD ? { error } : {}) }
 }
@@ -1226,7 +1226,7 @@ export function setBodyNote(run: RunState | null, value: string, by: 'pane' | 'c
 // the selection and event stay, except that leaving an approval without comments
 // drops its Approve, so the next draft starts from Comment.
 export function backToBoard(run: RunState | null): RunState | null {
-  if (!run || !run.board || (run.stage !== 'preview' && run.stage !== 'drafting')) return run
+  if (!run?.board || (run.stage !== 'preview' && run.stage !== 'drafting')) return run
   const approvalOnly = run.stage === 'preview' && run.event === 'APPROVE' && run.drafts.length === 0
   const { plan: _plan, error: _error, ...rest } = approvalOnly ? unmarked(run, 'event') : run
   return { ...rest, stage: 'board', drafts: [], ...(approvalOnly ? { event: null } : {}) }
@@ -1237,7 +1237,7 @@ export function backToBoard(run: RunState | null): RunState | null {
 // the preview's plan holds the draft either way; the caller rebuilds the plan.
 export function toggleReplyOnThread(run: RunState | null, id: string): RunState | null {
   const plan = run?.plan
-  if (!run || run.stage !== 'preview' || !plan || isPosted(run, id)) return run
+  if (run?.stage !== 'preview' || !plan || isPosted(run, id)) return run
   const known = (plan.newThreads ?? []).some((t) => t.id === id) || plan.replies.some((r) => r.id === id && r.isResolved === true)
   if (!known) return run
   const on = run.replyOnThread ?? []
@@ -1271,7 +1271,7 @@ export function backToPreview(run: RunState | null): RunState | null {
 // instruction is kept for style memory.
 const REWORD_MAX = 300
 export function startReword(run: RunState | null, instruction: string): RunState | null {
-  if (!run || run.stage !== 'preview' || !run.plan || !run.drafts.length) return null
+  if (run?.stage !== 'preview' || !run.plan || !run.drafts.length) return null
   const asked = clean(instruction).trim().slice(0, REWORD_MAX)
   return { ...run, stage: 'drafting', ...(asked ? { rewords: [...(run.rewords ?? []), asked] } : {}) }
 }

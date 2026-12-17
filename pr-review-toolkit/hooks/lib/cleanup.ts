@@ -35,6 +35,6 @@ export const cancellable = (run: RunState | null): boolean => isWorking(run) || 
 // posting has no live post. Its outcomes are unknown and no ids were recorded, so it
 // ends as done with a warning, never back at a preview that posts the same review again.
 export function recoverPosting(run: RunState | null): RunState | null {
-  if (!run || run.stage !== 'posting') return run
+  if (run?.stage !== 'posting') return run
   return { ...run, stage: 'done', error: INTERRUPTED }
 }

@@ -33,6 +33,8 @@ root in a flat structure.
 | `npx markdownlint-cli2 --config ${CLAUDE_PROJECT_DIR}/.markdownlint-cli2.jsonc "**/*.md"` | Lint markdown files                                   |
 | `npx prettier@3.10.2 --write "**/*.md"`                                                   | Wrap markdown prose at 80 columns (CI runs `--check`) |
 | `uvx skillsaw --strict`                                                                   | Lint plugin                                           |
+| `npx @biomejs/biome@2.6.11 check --write .`                                               | Format and lint TypeScript (CI runs `biome ci`)       |
+| `npx -p typescript@7.0.2 tsc -p pr-review-toolkit`                                        | Typecheck pr-review-toolkit (local only, see README)  |
 
 ## Adding a Plugin
 

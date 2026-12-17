@@ -419,6 +419,7 @@ test('item text from the PR cannot carry control characters into the drawing', (
   b.recommendedToPost[0] = { ...b.recommendedToPost[0]!, title: 'bad\u0007title', claim: 'line one\r\nline two\u001b[31m', failureScenario: 'x'.repeat(20000) }
   const v = view(onBoard({ board: b, toggled: ['F1'] }))
   // Every control character but tab and newline is gone, and Markdown stays under its 10000 limit.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: asserts control characters are gone
   expect(viewText(v)).not.toMatch(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/)
   const sizes: number[] = []
   const walk = (n: ViewNode) => {
@@ -727,7 +728,7 @@ test('cancel is offered in progress (any stage), on the board, drafting and prev
 test('cancel has no hotkey, so a stray letter cannot reach it', () => {
   for (const run of [base(), onBoard(), onBoard({ stage: 'drafting' }), onPreview()]) {
     const node = findNode(view(run), 'cancel')
-    if (!node || node.type !== 'Button') throw new Error(`no cancel button in ${run.stage}`)
+    if (node?.type !== 'Button') throw new Error(`no cancel button in ${run.stage}`)
     expect(node.props.hotkey).toBeUndefined()
   }
 })
@@ -735,7 +736,7 @@ test('cancel has no hotkey, so a stray letter cannot reach it', () => {
 test('nothing that posts or approves is one key away', () => {
   const hotkey = (run: RunState, key: string): string | undefined => {
     const node = findNode(view(run), key)
-    if (!node || node.type !== 'Button') throw new Error(`no button ${key}`)
+    if (node?.type !== 'Button') throw new Error(`no button ${key}`)
     return node.props.hotkey
   }
   expect(hotkey(onBoard(), 'approve')).toBeUndefined()

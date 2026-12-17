@@ -37,6 +37,7 @@ const REFUSED_LONG = [
 // behind `--opt=` or a bundled `-xX` short option, or any `..` path segment (revision
 // ranges like `a..b` stay allowed).
 const OUTSIDE = [/^[/~]/, /=[/~]/, /^-[A-Za-z0-9]*[/~]/, /(^|\/)\.\.(\/|$)|\.\.\//]
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matches control characters to refuse them
 const CONTROL = /[\x00-\x1f\x7f]/
 
 function refusedArg(arg: string, sub: string): boolean {
@@ -59,7 +60,7 @@ export const GIT_USAGE =
 export function gitArgsError(args: unknown): string | null {
   if (!Array.isArray(args) || args.length === 0 || args.some((a) => typeof a !== 'string')) return `rejected: ${GIT_USAGE}`
   const [sub, ...rest] = args as string[]
-  if (!Object.prototype.hasOwnProperty.call(SUBCOMMANDS, sub!)) return `rejected: git ${sub} is not available. ${GIT_USAGE}`
+  if (!Object.hasOwn(SUBCOMMANDS, sub!)) return `rejected: git ${sub} is not available. ${GIT_USAGE}`
   const required = SUBCOMMANDS[sub!]
   if (required && !rest.includes(required)) return `rejected: git ${sub} runs only with ${required}. ${GIT_USAGE}`
   const bad = rest.find((arg) => refusedArg(arg, sub!))

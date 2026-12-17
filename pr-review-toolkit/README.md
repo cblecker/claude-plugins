@@ -305,7 +305,13 @@ address-pr-feedback).
 ```bash
 claude plugin validate ./pr-review-toolkit
 claude plugin test ./pr-review-toolkit
+npx @biomejs/biome@2.6.11 check --write .
+npx -p typescript@7.0.2 tsc -p pr-review-toolkit
 ```
+
+Run Biome and tsc from the repository root. CI runs Biome but not tsc: the API
+types tsc reads (`.claude-plugin/types/`) are written by Claude Code when a
+session loads the plugin, such as the `--plugin-dir` run below.
 
 To run the working copy instead of an installed version, disable the installed
 plugin and load the folder for one session:

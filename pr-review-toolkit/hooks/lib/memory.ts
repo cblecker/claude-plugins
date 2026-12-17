@@ -77,7 +77,7 @@ export function priorOf(run: Pick<RunState, 'prior'>, group: Group): PriorFindin
 // code the dismissed finding quoted. A finding without a quote never matches.
 export function dismissedUnchanged(run: Pick<RunState, 'prior' | 'candidates'>, group: Group): boolean {
   const prior = priorOf(run, group)
-  if (!prior || prior.disposition !== 'dismissed' || !prior.quotePrefix) return false
+  if (prior?.disposition !== 'dismissed' || !prior.quotePrefix) return false
   const lead = leadOf(group, run.candidates)
   return !!lead && quotePrefix(lead.quote) === prior.quotePrefix
 }
