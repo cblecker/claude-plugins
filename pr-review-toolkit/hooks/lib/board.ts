@@ -89,7 +89,7 @@ export function itemVerdict(group: Group, lead: Candidate): ItemVerdict {
 // PR-wide, so routing never demotes on a guess. Computed after grouping, so
 // merged findings need no combining rule.
 function changedSinceReview(location: Location | undefined, delta: Delta | null): boolean | undefined {
-  if (!delta || !delta.available || !location || !location.path || location.path === 'PR') return undefined
+  if (!delta?.available || !location?.path || location.path === 'PR') return undefined
   const file = (delta.files || []).find((entry) => entry && entry.path === location.path)
   if (!file) return false
   const line = location.line
@@ -185,9 +185,9 @@ function reviewWarnings(run: RunState, failedReviewers: string[], reviewerIsAuth
   if (run.reviewsCollectionFailed && !run.reviews.length) warnings.push(reviewsWarning(0, run.reviewsError))
   if (run.memoryFailed) warnings.push('Earlier runs on this PR could not be read, so earlier dismissals were not applied.')
   if (reviewerIsAuthor) warnings.push('You opened this PR, so your own threads and comments are author notes and follow-up mode is off.')
-  if (followUp && followUp.verifierFailed)
+  if (followUp?.verifierFailed)
     warnings.push('The follow-up verifier did not complete, so every thread is unverifiable and review-summary asks were not checked.')
-  else if (followUp && followUp.reviewedCommit && !followUp.deltaAvailable)
+  else if (followUp?.reviewedCommit && !followUp.deltaAvailable)
     warnings.push(
       'What changed since your review could not be determined (usually because the branch was rewritten), so follow-up verdicts rest on the current code only.',
     )
@@ -255,16 +255,18 @@ export function followUpItems(followUp: { verifierFailed?: boolean }, threads: T
     })
   }
   const verdictFields = (item: Verdict | undefined, sourceText: string): Verdict => ({
-    ask:
-      item && item.ask
-        ? item.ask
-        : String(sourceText || '')
-            .split('\n')[0]!
-            .slice(0, 160),
-    status: item && item.status ? item.status : 'unverifiable',
-    evidence:
-      item && item.evidence ? item.evidence : verifierFailed ? 'The follow-up verifier did not complete.' : 'The verifier returned no verdict for this thread.',
-    fixedIn: item && item.fixedIn ? item.fixedIn : undefined,
+    ask: item?.ask
+      ? item.ask
+      : String(sourceText || '')
+          .split('\n')[0]!
+          .slice(0, 160),
+    status: item?.status ? item.status : 'unverifiable',
+    evidence: item?.evidence
+      ? item.evidence
+      : verifierFailed
+        ? 'The follow-up verifier did not complete.'
+        : 'The verifier returned no verdict for this thread.',
+    fixedIn: item?.fixedIn ? item.fixedIn : undefined,
   })
   const threadItems: Omit<FollowUpItem, 'id'>[] = threads.map((thread) =>
     Object.assign(
@@ -285,9 +287,7 @@ export function followUpItems(followUp: { verifierFailed?: boolean }, threads: T
 // Only a delta that could actually be computed: there must be a reviewed
 // commit to diff from, and a missing file list would read as "nothing changed".
 export function followUpDeltaOf(followUp: FollowUpContext | null): Delta | null {
-  return followUp && followUp.reviewedCommit && followUp.delta && followUp.delta.available === true && Array.isArray(followUp.delta.files)
-    ? followUp.delta
-    : null
+  return followUp?.reviewedCommit && followUp.delta && followUp.delta.available === true && Array.isArray(followUp.delta.files) ? followUp.delta : null
 }
 
 // The board's follow-up section for a run in follow-up mode.

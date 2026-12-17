@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noExplicitAny: parses loosely shaped GitHub MCP JSON, checked field by field
 import type { Io, McpResult } from './io'
 import type { PrMeta, Review, ReviewState, Thread } from './types'
 import { errorMessage, stripHtmlComments } from './text'

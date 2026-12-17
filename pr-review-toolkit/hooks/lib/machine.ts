@@ -373,7 +373,7 @@ export function grouped(cur: RunState | null, runId: string, out: Grouped, limit
 // "Skip challenges": the refuters still running are stopped, and the board is routed with
 // what has landed.
 export function skipChallenges(cur: RunState | null, limits: Limits): Step {
-  if (!cur || cur.stage !== 'challenging') return keep(cur)
+  if (cur?.stage !== 'challenging') return keep(cur)
   const effects: Effect[] = []
   const slots = { ...cur.slots }
   for (const [key, s] of Object.entries(slots)) {
@@ -406,7 +406,7 @@ export function challengeFailure(run: RunState, group: Group | undefined): Chall
 // "Challenge" on a board item: one refuter for that group, now.
 // The verdict the group had stays until a new one is accepted.
 export function challenge(cur: RunState | null, groupId: string, limits: Limits): Step {
-  if (!cur || cur.stage !== 'board' || cur.readOnly) return keep(cur)
+  if (cur?.stage !== 'board' || cur.readOnly) return keep(cur)
   const g = cur.groups.find((x) => x.id === groupId)
   if (!g || inFlight(g)) return keep(cur)
   const n = Object.keys(cur.slots).filter((k) => k.startsWith('refuter:')).length + 1
@@ -428,7 +428,7 @@ export const slotGroups = (run: RunState, slot: Slot): Group[] => run.groups.fil
 // A refuter slot's groups are running once its agent started.
 export function markRunning(run: RunState, key: string): RunState {
   const slot = run.slots[key]
-  if (!slot || slot.role !== 'refuter' || slot.status !== 'running') return run
+  if (slot?.role !== 'refuter' || slot.status !== 'running') return run
   return { ...run, groups: run.groups.map((g) => (slot.groupIds?.includes(g.id) && g.challenge === 'queued' ? { ...g, challenge: 'running' as const } : g)) }
 }
 

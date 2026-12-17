@@ -37,3 +37,15 @@ jobs:
 
       - name: Check markdown formatting
         run: npx prettier@3.10.2 --check "**/*.md"
+
+  typescript:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Run Biome
+        run: npx @biomejs/biome@2.6.11 ci --error-on-warnings .

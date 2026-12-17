@@ -96,7 +96,8 @@ async function setRun($: EngineInterface, fn: (r: RunState | null) => RunState |
   let after: RunState | null = null
   await update($, runAtom, (r) => {
     before = r
-    return (after = fn(r))
+    after = fn(r)
+    return after
   })
   if (!after || after === before) return
   afterWrite($, before, after)
@@ -706,7 +707,10 @@ async function draft($: EngineInterface) {
 async function post($: EngineInterface, shown: ShownPreview | null) {
   if (!shown) return
   let claim = null as ReturnType<typeof startPosting> | null
-  await setRun($, (r) => (claim = startPosting(r, shown)).run)
+  await setRun($, (r) => {
+    claim = startPosting(r, shown)
+    return claim.run
+  })
   if (!claim || claim.blockers.length || !claim.run) {
     $.ui.toast(claim?.blockers[0] ?? 'Nothing to post.')
     return
@@ -1224,7 +1228,10 @@ export const register: Register = (on, rawOptions: PluginOptions) => {
   on('tool.call', { tool: 'mcp__pr-review-toolkit__update_review' }, async ($, e) => {
     if (e.agentId) return { result: 'rejected: only the main conversation can change the review.' }
     let out = updateReview(null, {})
-    const stored = await edit($, (r) => (out = updateReview(r, e as unknown as Record<string, unknown>)).run)
+    const stored = await edit($, (r) => {
+      out = updateReview(r, e as unknown as Record<string, unknown>)
+      return out.run
+    })
     if (!stored) return { result: 'rejected: the review kept changing, so nothing was changed. Call update_review again.' }
     const answer = updateAnswer(out)
     return { result: out.drafting && out.run ? `${answer}\n\n${draftPrompt(out.run, await rules($), await style($))}` : answer }

@@ -35,7 +35,7 @@ export function threadText(text: unknown, limit: number): string {
   // opener is left as text, as for HTML comments: it is usually the tag
   // named in inline code, and the length cap bounds it either way.
   const innermost = /<details\b(?:(?!<details\b)[\s\S])*?<\/details>/gi
-  let previous
+  let previous: string
   do {
     previous = stripped
     stripped = stripped.replace(innermost, detailsSummary)
@@ -82,7 +82,7 @@ export function groupingPrompt(run: RunState): string {
         author: thread.author,
         isResolved: knownResolved(thread.isResolved),
         body: own ? thread.body : threadText(thread.body, THREAD_BODY_LIMIT),
-        replies: kept.map((reply) => (own ? reply : { author: reply && reply.author, body: threadText(reply && reply.body, THREAD_REPLY_LIMIT) })),
+        replies: kept.map((reply) => (own ? reply : { author: reply?.author, body: threadText(reply?.body, THREAD_REPLY_LIMIT) })),
       }
       if (kept.length < replies.length) record.replyCount = replies.length
       return record
