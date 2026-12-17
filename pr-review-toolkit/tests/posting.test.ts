@@ -1,5 +1,16 @@
 import { expect, test } from 'claude-code/testing'
-import { buildPlan, emptyPlan, finishPosting, inDiff, isRefusal, planPosting, postingBlockers, postReview, startPosting, submittedEvent } from '../hooks/lib/posting'
+import {
+  buildPlan,
+  emptyPlan,
+  finishPosting,
+  inDiff,
+  isRefusal,
+  planPosting,
+  postingBlockers,
+  postReview,
+  startPosting,
+  submittedEvent,
+} from '../hooks/lib/posting'
 import type { PostResult } from '../hooks/lib/posting'
 import { acceptDrafts } from '../hooks/lib/drafting'
 import type { Io, McpResult, ProcResult } from '../hooks/lib/io'
@@ -15,23 +26,54 @@ const board: any = {
   recommendedToPost: [
     { id: 'F1', title: 't1', severity: 'important', confidence: 90, location: { path: 'a.go', line: 3 } },
     { id: 'F2', title: 't2', severity: 'suggestion', confidence: 80, location: { path: 'a.go', line: 40 } },
-    { id: 'F3', title: 't3', severity: 'suggestion', confidence: 70, existingReviewOverlap: { status: 'overlaps', commentId: 7, isResolved: true, threadPath: 'b.go', threadLine: 5 } },
-    { id: 'F4', title: 't4', severity: 'important', confidence: 85, followUpItemId: 'P1', existingReviewOverlap: { status: 'overlaps', commentId: 9, threadPath: 'c.go', threadLine: 12 } },
+    {
+      id: 'F3',
+      title: 't3',
+      severity: 'suggestion',
+      confidence: 70,
+      existingReviewOverlap: { status: 'overlaps', commentId: 7, isResolved: true, threadPath: 'b.go', threadLine: 5 },
+    },
+    {
+      id: 'F4',
+      title: 't4',
+      severity: 'important',
+      confidence: 85,
+      followUpItemId: 'P1',
+      existingReviewOverlap: { status: 'overlaps', commentId: 9, threadPath: 'c.go', threadLine: 12 },
+    },
   ],
-  discussionOnly: [], alreadyCovered: [], discarded: [],
+  discussionOnly: [],
+  alreadyCovered: [],
+  discarded: [],
   followUp: { items: [{ id: 'P1', commentId: 9, ask: 'x', status: 'partial', evidence: 'e', path: 'c.go', line: 12 }] },
 }
 
 const baseRun = {
-  runId: 'r1', handle: 'o/r#1', stage: 'preview', warnings: [],
+  runId: 'r1',
+  handle: 'o/r#1',
+  stage: 'preview',
+  warnings: [],
   pr: { owner: 'o', repo: 'r', number: 1, title: 't', body: 'b', author: 'a', state: 'open', baseRef: 'main', headSha: HEAD },
-  checkoutPath: '/w', mergeBase: MB, baseAheadCount: 0, reviewerLogin: 'me',
+  checkoutPath: '/w',
+  mergeBase: MB,
+  baseAheadCount: 0,
+  reviewerLogin: 'me',
   diff: { nameStatus: '', numstat: '', shortstat: '' },
   summary: { scale: 'small', notableAreas: [], shapeUnavailable: false },
-  lenses: [], lensSource: 'selector',
-  threads: [], threadCollectionFailed: false, reviews: [], reviewsCollectionFailed: false, followUp: null,
-  deposits: {}, verdicts: null, board,
-  selected: ['F1', 'F2', 'F4', 'P1'], drafts: [], event: 'COMMENT', posted: [],
+  lenses: [],
+  lensSource: 'selector',
+  threads: [],
+  threadCollectionFailed: false,
+  reviews: [],
+  reviewsCollectionFailed: false,
+  followUp: null,
+  deposits: {},
+  verdicts: null,
+  board,
+  selected: ['F1', 'F2', 'F4', 'P1'],
+  drafts: [],
+  event: 'COMMENT',
+  posted: [],
 } as unknown as RunState
 
 const lineIn: Draft = { id: 'F1', kind: 'line', path: 'a.go', line: 3, body: 'in' }
@@ -44,7 +86,11 @@ const merged: Draft = { id: 'F4', kind: 'reply', commentId: 9, body: 'r', alsoCo
 // What the pane showed for a run: its plan and the event its tally names.
 const shown = (run: RunState) => ({ plan: structuredClone(run.plan!), event: submittedEvent(run) })
 
-const planned = (drafts: Draft[], hunks: Record<string, [number, number][] | null> = { 'a.go': [[1, 5]], 'b.go': [] }, over: Partial<RunState> = {}): RunState => {
+const planned = (
+  drafts: Draft[],
+  hunks: Record<string, [number, number][] | null> = { 'a.go': [[1, 5]], 'b.go': [] },
+  over: Partial<RunState> = {},
+): RunState => {
   const run = { ...baseRun, ...over }
   return { ...run, drafts, plan: planPosting(run, drafts, hunks) }
 }
@@ -55,7 +101,9 @@ type Answer = unknown
 function github(answers: Record<string, Answer> = {}) {
   const calls: { key: string; args: Record<string, unknown> }[] = []
   const io: Io = {
-    run: async () => { throw new Error('unexpected git') },
+    run: async () => {
+      throw new Error('unexpected git')
+    },
     mcp: async (tool, args): Promise<McpResult> => {
       const key = typeof args.method === 'string' ? `${tool}:${args.method}` : tool
       calls.push({ key, args })
@@ -65,21 +113,61 @@ function github(answers: Record<string, Answer> = {}) {
       if (v && typeof v === 'object' && 'isError' in v) return v as McpResult
       return { content: [{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v) }] }
     },
-    complete: async () => { throw new Error('unexpected model call') },
+    complete: async () => {
+      throw new Error('unexpected model call')
+    },
   }
   return { io, calls, keys: () => calls.map((c) => c.key), call: (key: string) => calls.find((c) => c.key === key) }
 }
 const refused = (text: string): McpResult => ({ isError: true, content: [{ type: 'text', text }] })
-const WRITES = ['add_reply_to_pull_request_comment', 'pull_request_review_write:create', 'add_comment_to_pending_review', 'pull_request_review_write:submit_pending', 'pull_request_review_write:delete_pending']
+const WRITES = [
+  'add_reply_to_pull_request_comment',
+  'pull_request_review_write:create',
+  'add_comment_to_pending_review',
+  'pull_request_review_write:submit_pending',
+  'pull_request_review_write:delete_pending',
+]
 const wrote = (keys: string[]) => keys.filter((k) => WRITES.includes(k))
 
 // ---- anchors and the plan ----
 
 test('inDiff: a line inside any hunk, inclusive at both ends', () => {
-  expect(inDiff([[1, 5], [20, 22]], 1)).toBe(true)
-  expect(inDiff([[1, 5], [20, 22]], 5)).toBe(true)
-  expect(inDiff([[1, 5], [20, 22]], 21)).toBe(true)
-  expect(inDiff([[1, 5], [20, 22]], 6)).toBe(false)
+  expect(
+    inDiff(
+      [
+        [1, 5],
+        [20, 22],
+      ],
+      1,
+    ),
+  ).toBe(true)
+  expect(
+    inDiff(
+      [
+        [1, 5],
+        [20, 22],
+      ],
+      5,
+    ),
+  ).toBe(true)
+  expect(
+    inDiff(
+      [
+        [1, 5],
+        [20, 22],
+      ],
+      21,
+    ),
+  ).toBe(true)
+  expect(
+    inDiff(
+      [
+        [1, 5],
+        [20, 22],
+      ],
+      6,
+    ),
+  ).toBe(false)
   expect(inDiff([], 1)).toBe(false)
 })
 
@@ -114,11 +202,11 @@ test('a path named like an Object property is not mistaken for hunks', () => {
 })
 
 test('the review body keeps draft order: body drafts as written, moved line drafts with their location', () => {
-  const plan = planPosting({ ...baseRun, selected: ['F1', 'F2', 'F3'] }, [
-    { id: 'F3', kind: 'body', body: 'overall\n' },
-    lineOut,
-    { id: 'F1', kind: 'line', path: 'we`ird.go', line: 3, body: 'tick' },
-  ], { 'b.go': [], 'we`ird.go': [] })
+  const plan = planPosting(
+    { ...baseRun, selected: ['F1', 'F2', 'F3'] },
+    [{ id: 'F3', kind: 'body', body: 'overall\n' }, lineOut, { id: 'F1', kind: 'line', path: 'we`ird.go', line: 3, body: 'tick' }],
+    { 'b.go': [], 'we`ird.go': [] },
+  )
   expect(plan.body).toBe('overall\n\n`b.go:40`: out\n\n`` we`ird.go:3 ``: tick')
   expect(plan.bodyCovers).toEqual(['F3', 'F2', 'F1'])
 })
@@ -131,10 +219,11 @@ test('the body note opens the review body, before drafts and moved comments, cov
 })
 
 test('a reply carries its target, the ids it covers, and the thread it lands on', () => {
-  const plan = planPosting({ ...baseRun, selected: ['F3', 'F4', 'P1'], replyOnThread: ['F3'] }, [
-    { id: 'F3', kind: 'reply', commentId: 7, body: 'r3' },
-    merged,
-  ], {})
+  const plan = planPosting(
+    { ...baseRun, selected: ['F3', 'F4', 'P1'], replyOnThread: ['F3'] },
+    [{ id: 'F3', kind: 'reply', commentId: 7, body: 'r3' }, merged],
+    {},
+  )
   expect(plan.replies).toEqual([
     { id: 'F3', covers: ['F3'], commentId: 7, body: 'r3', threadPath: 'b.go', threadLine: 5, isResolved: true },
     // Resolution state unknown: isResolved is absent.
@@ -146,7 +235,7 @@ test('a reply carries its target, the ids it covers, and the thread it lands on'
   expect(plan.mergeBase).toBe(MB)
 })
 
-test('a reply on a resolved thread posts as a new comment linking it, on the finding\'s own line', () => {
+test("a reply on a resolved thread posts as a new comment linking it, on the finding's own line", () => {
   const reply: Draft = { id: 'F3', kind: 'reply', commentId: 7, body: 'r3' }
   const text = 'Following up on [a resolved thread](https://github.com/o/r/pull/1#discussion_r7):\n\nr3'
   // F3 has a location of the reviewed head: the new comment goes there, never on the thread's line 5.
@@ -198,8 +287,12 @@ function gitStub(answers: Record<string, ProcResult | Error>) {
       if (a instanceof Error) throw a
       return a
     },
-    mcp: async () => { throw new Error('unexpected GitHub call') },
-    complete: async () => { throw new Error('unexpected model call') },
+    mcp: async () => {
+      throw new Error('unexpected GitHub call')
+    },
+    complete: async () => {
+      throw new Error('unexpected model call')
+    },
   }
   return { io, runs }
 }
@@ -216,17 +309,41 @@ test('buildPlan diffs each line path once over the pinned range with default con
     { id: 'F3', kind: 'reply', commentId: 7, body: 'r3' },
     merged,
   ])
-  const argv = (path: string) => ['git', '-c', 'core.quotePath=false', '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '--no-color',
-    '--src-prefix=a/', '--dst-prefix=b/', '-U3', '--inter-hunk-context=0', `${MB}..${HEAD}`, '--', path]
-  expect(g.runs).toEqual([{ argv: argv('a.go'), cwd: '/w' }, { argv: argv('b.go'), cwd: '/w' }])
-  expect(plan.lineComments.map((c) => [c.id, c.line, c.subject])).toEqual([['F1', 10, undefined], ['F2', 40, 'file']])
+  const argv = (path: string) => [
+    'git',
+    '-c',
+    'core.quotePath=false',
+    '--literal-pathspecs',
+    'diff',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--no-color',
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
+    '-U3',
+    '--inter-hunk-context=0',
+    `${MB}..${HEAD}`,
+    '--',
+    path,
+  ]
+  expect(g.runs).toEqual([
+    { argv: argv('a.go'), cwd: '/w' },
+    { argv: argv('b.go'), cwd: '/w' },
+  ])
+  expect(plan.lineComments.map((c) => [c.id, c.line, c.subject])).toEqual([
+    ['F1', 10, undefined],
+    ['F2', 40, 'file'],
+  ])
   expect(plan.moved).toEqual([{ id: 'F2', path: 'a.go', line: 40, reason: 'outside-diff', to: 'file' }])
   expect(plan.replies.map((r) => r.id)).toEqual(['F3', 'F4'])
 })
 
 test('buildPlan: a truncated diff, a failing git, or a git that cannot run leaves the anchors unknown', async () => {
   const hunk = diffOf('a.go', '@@ -1,0 +1,5 @@') + '+1\n+2\n+3\n+4\n+5\n'
-  const cases: ProcResult[] = [{ ...ok(hunk), truncated: true }, { exitCode: 128, stdout: '', stderr: 'fatal' }]
+  const cases: ProcResult[] = [
+    { ...ok(hunk), truncated: true },
+    { exitCode: 128, stdout: '', stderr: 'fatal' },
+  ]
   for (const answer of cases) {
     const plan = await buildPlan(gitStub({ 'a.go': answer }).io, baseRun, [lineIn])
     expect(plan.moved).toEqual([{ id: 'F1', path: 'a.go', line: 3, reason: 'diff-unavailable' }])
@@ -251,7 +368,13 @@ test('posts replies, then a pending review with comments, then submits', async (
   const run = planned([lineIn, lineOut, merged])
   const g = github()
   const out = await postReview(g.io, run)
-  expect(g.keys()).toEqual(['pull_request_read:get', 'add_reply_to_pull_request_comment', 'pull_request_review_write:create', 'add_comment_to_pending_review', 'pull_request_review_write:submit_pending'])
+  expect(g.keys()).toEqual([
+    'pull_request_read:get',
+    'add_reply_to_pull_request_comment',
+    'pull_request_review_write:create',
+    'add_comment_to_pending_review',
+    'pull_request_review_write:submit_pending',
+  ])
   expect(out.error).toBeUndefined()
   expect(out.finished).toBe(true)
   // The reply covers the finding and its follow-up item; the review covers its line comment and the moved draft.
@@ -270,8 +393,20 @@ test('a line draft outside the diff of a changed file posts as a file comment, n
   const plan = await buildPlan(gitStub({ 'a.go': ok(hunk) }).io, baseRun, [lineFile])
   const g = github()
   const out = await postReview(g.io, { ...baseRun, selected: ['F3'], plan })
-  expect(g.keys()).toEqual(['pull_request_read:get', 'pull_request_review_write:create', 'add_comment_to_pending_review', 'pull_request_review_write:submit_pending'])
-  expect(g.call('add_comment_to_pending_review')!.args).toEqual({ owner: 'o', repo: 'r', pullNumber: 1, path: 'a.go', subjectType: 'FILE', body: '`a.go:40`: far' })
+  expect(g.keys()).toEqual([
+    'pull_request_read:get',
+    'pull_request_review_write:create',
+    'add_comment_to_pending_review',
+    'pull_request_review_write:submit_pending',
+  ])
+  expect(g.call('add_comment_to_pending_review')!.args).toEqual({
+    owner: 'o',
+    repo: 'r',
+    pullNumber: 1,
+    path: 'a.go',
+    subjectType: 'FILE',
+    body: '`a.go:40`: far',
+  })
   expect(g.call('pull_request_review_write:submit_pending')!.args).toEqual({ method: 'submit_pending', owner: 'o', repo: 'r', pullNumber: 1, event: 'COMMENT' })
   expect(out.posted).toEqual(['F3'])
 })
@@ -327,7 +462,10 @@ test('a PR that cannot be re-read stops posting before any write', async () => {
 })
 
 test('a failed reply stops before the review and names what posted', async () => {
-  const run = planned([{ id: 'F3', kind: 'reply', commentId: 7, body: 'r3' }, merged, lineIn], undefined, { selected: ['F1', 'F3', 'F4', 'P1'], replyOnThread: ['F3'] })
+  const run = planned([{ id: 'F3', kind: 'reply', commentId: 7, body: 'r3' }, merged, lineIn], undefined, {
+    selected: ['F1', 'F3', 'F4', 'P1'],
+    replyOnThread: ['F3'],
+  })
   const g = github({ add_reply_to_pull_request_comment: (a: Record<string, unknown>) => (a.commentId === 9 ? refused('Validation Failed') : 'ok') })
   const out = await postReview(g.io, run)
   expect(g.keys()).toEqual(['pull_request_read:get', 'add_reply_to_pull_request_comment', 'add_reply_to_pull_request_comment'])
@@ -350,7 +488,9 @@ test('a reply GitHub did not answer counts as posted, so it is never sent twice'
 })
 
 test('a reply refused with a 4xx did not post; any other error result may have', async () => {
-  const refusedReply = github({ add_reply_to_pull_request_comment: refused('POST https://api.github.com/repos/o/r/pulls/1/comments/9/replies: 422 Validation Failed []') })
+  const refusedReply = github({
+    add_reply_to_pull_request_comment: refused('POST https://api.github.com/repos/o/r/pulls/1/comments/9/replies: 422 Validation Failed []'),
+  })
   const a = await postReview(refusedReply.io, planned([merged, lineIn]))
   expect(a.posted).toEqual([])
   expect(a.finished).toBe(false)
@@ -371,10 +511,18 @@ test('a reply refused with a 4xx did not post; any other error result may have',
 
 test('isRefusal: a 4xx refusal in the text, never in a URL', () => {
   for (const t of ['422 Validation Failed', 'unprocessable entity', 'HTTP 404', 'Not Found', '403', 'FORBIDDEN']) expect(isRefusal(t)).toBe(true)
-  for (const t of ['502 Bad Gateway', 'timeout', 'connection reset', 'POST https://api.github.com/repos/o/forbidden/pulls/404: 500 Internal Server Error', '4220 items', '']) expect(isRefusal(t)).toBe(false)
+  for (const t of [
+    '502 Bad Gateway',
+    'timeout',
+    'connection reset',
+    'POST https://api.github.com/repos/o/forbidden/pulls/404: 500 Internal Server Error',
+    '4220 items',
+    '',
+  ])
+    expect(isRefusal(t)).toBe(false)
 })
 
-test('a failed pending-review create deletes nothing: the pending review GitHub refused over may be the user\'s own', async () => {
+test("a failed pending-review create deletes nothing: the pending review GitHub refused over may be the user's own", async () => {
   for (const answer of [refused('User can only have one pending review per pull request'), new Error('timeout')]) {
     const g = github({ 'pull_request_review_write:create': answer })
     const out = await postReview(g.io, planned([merged, lineIn]))
@@ -389,7 +537,12 @@ test('a failed pending-review create deletes nothing: the pending review GitHub 
 test('a failed line comment deletes the pending review and names what posted', async () => {
   const g = github({ add_comment_to_pending_review: refused('POST https://api.github.com/graphql: 422 Unprocessable Entity: line must be part of the diff') })
   const out = await postReview(g.io, planned([merged, lineIn]))
-  expect(wrote(g.keys())).toEqual(['add_reply_to_pull_request_comment', 'pull_request_review_write:create', 'add_comment_to_pending_review', 'pull_request_review_write:delete_pending'])
+  expect(wrote(g.keys())).toEqual([
+    'add_reply_to_pull_request_comment',
+    'pull_request_review_write:create',
+    'add_comment_to_pending_review',
+    'pull_request_review_write:delete_pending',
+  ])
   expect(g.call('pull_request_review_write:delete_pending')!.args).toEqual({ method: 'delete_pending', owner: 'o', repo: 'r', pullNumber: 1 })
   expect(out.posted).toEqual(['F4', 'P1'])
   expect(out.finished).toBe(false)
@@ -423,7 +576,12 @@ test('a pending review that cannot be deleted is named in the error', async () =
 test('a refused submit deletes the pending review; nothing of the review is posted', async () => {
   const g = github({ 'pull_request_review_write:submit_pending': refused('Unprocessable') })
   const out = await postReview(g.io, planned([lineIn, lineOut]))
-  expect(wrote(g.keys())).toEqual(['pull_request_review_write:create', 'add_comment_to_pending_review', 'pull_request_review_write:submit_pending', 'pull_request_review_write:delete_pending'])
+  expect(wrote(g.keys())).toEqual([
+    'pull_request_review_write:create',
+    'add_comment_to_pending_review',
+    'pull_request_review_write:submit_pending',
+    'pull_request_review_write:delete_pending',
+  ])
   expect(out.posted).toEqual([])
   expect(out.finished).toBe(false)
   expect(out.error).toContain('Unprocessable')
@@ -438,7 +596,10 @@ test('an unanswered submit: a pending review still there was not submitted; a mi
   expect(a.posted).toEqual([])
   expect(a.finished).toBe(false)
 
-  const gone = github({ 'pull_request_review_write:submit_pending': new Error('timeout'), 'pull_request_review_write:delete_pending': refused('no pending review') })
+  const gone = github({
+    'pull_request_review_write:submit_pending': new Error('timeout'),
+    'pull_request_review_write:delete_pending': refused('no pending review'),
+  })
   const b = await postReview(gone.io, planned([lineIn, lineOut]))
   expect(b.posted).toEqual(['F1', 'F2'])
   expect(b.finished).toBe(true)
@@ -545,7 +706,9 @@ test('postingBlockers names why the post button is off', () => {
   expect(postingBlockers({ ...planned([lineIn]), stage: 'done' })).toEqual(['Posting finished; see the result above.'])
   expect(postingBlockers({ ...planned([lineIn]), stage: 'board' })).toEqual(['Posting starts from the preview.'])
   const stale = planned([lineIn])
-  expect(postingBlockers({ ...stale, pr: { ...stale.pr, headSha: 'fff9999' } })).toEqual(['The drafts were checked against another head or range; draft them again.'])
+  expect(postingBlockers({ ...stale, pr: { ...stale.pr, headSha: 'fff9999' } })).toEqual([
+    'The drafts were checked against another head or range; draft them again.',
+  ])
   expect(postingBlockers({ ...planned([lineIn, lineOut]), posted: ['F2'] })[0]).toMatch(/already posted: F2/)
 })
 
@@ -600,7 +763,8 @@ test('finishPosting changes only the run it was posting', () => {
     { ...claimed, runId: 'r2' },
     { ...claimed, handle: 'o/r#2' },
     { ...claimed, pr: { ...claimed.pr, headSha: 'fff9999' } },
-  ]) expect(finishPosting(other, claimed, out)).toBe(other)
+  ])
+    expect(finishPosting(other, claimed, out)).toBe(other)
   // The same run read back from state (equal by value) is updated.
   expect(finishPosting(structuredClone(claimed), claimed, out)).toMatchObject({ stage: 'preview', posted: ['F4', 'P1'] })
 })
@@ -634,8 +798,12 @@ test('an approval that did not post after its replies did can still be posted', 
   expect(postingBlockers({ ...run, event: 'COMMENT' })).toEqual(['Everything in this preview has been posted.'])
 })
 
-test('a body note posts alone, with an approval, and after its preview\'s replies posted', async () => {
-  for (const [event, drafts, posted] of [['COMMENT', [], []], ['APPROVE', [], []], ['COMMENT', [merged], ['F4', 'P1']]] as const) {
+test("a body note posts alone, with an approval, and after its preview's replies posted", async () => {
+  for (const [event, drafts, posted] of [
+    ['COMMENT', [], []],
+    ['APPROVE', [], []],
+    ['COMMENT', [merged], ['F4', 'P1']],
+  ] as const) {
     const run = planned([...drafts], {}, { bodyNote: '/hold', event, posted: [...posted] })
     const left = { ...run, plan: planPosting({ ...run, posted: [] }, [...drafts], {}) }
     expect(postingBlockers(left)).toEqual([])
@@ -659,7 +827,14 @@ test('a plan built with other body text than the run holds does not post', () =>
 
 test('after a partial post, a reword cannot tie the posted item to one still to post', () => {
   // P1's reply posted, F4's line comment did not (the review failed).
-  const before = planned([{ id: 'P1', kind: 'reply', commentId: 9, body: 'p' }, { id: 'F4', kind: 'line', path: 'a.go', line: 3, body: 'f' }], undefined, { selected: ['F4', 'P1'] })
+  const before = planned(
+    [
+      { id: 'P1', kind: 'reply', commentId: 9, body: 'p' },
+      { id: 'F4', kind: 'line', path: 'a.go', line: 3, body: 'f' },
+    ],
+    undefined,
+    { selected: ['F4', 'P1'] },
+  )
   const claimed = startPosting(before, shown(before)).run!
   const after = finishPosting(claimed, claimed, { posted: ['P1'], error: 'review failed', log: [], finished: false })!
   expect(after.selected).toEqual(['F4'])
@@ -672,7 +847,7 @@ test('after a partial post, a reword cannot tie the posted item to one still to 
   expect(plan.alreadyPosted).toEqual([])
 })
 
-test('emptyPlan is pinned to the run\'s head and posts nothing', () => {
+test("emptyPlan is pinned to the run's head and posts nothing", () => {
   const plan: PostingPlan = emptyPlan(baseRun)
   expect(plan).toEqual({ headSha: HEAD, mergeBase: MB, replies: [], lineComments: [], body: '', bodyCovers: [], moved: [], alreadyPosted: [] })
 })

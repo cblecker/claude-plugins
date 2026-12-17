@@ -56,12 +56,13 @@ test('runChecks reads each path once at the head and its hunks over the pinned r
   const io: Io = {
     run: async (argv) => {
       seen.push(argv)
-      if (argv[1] === 'show' && argv[2] === `${HEAD}:a.go` || argv[2] === `${HEAD}:-config.yml`) return { exitCode: 0, stdout: FILE, stderr: '' }
+      if ((argv[1] === 'show' && argv[2] === `${HEAD}:a.go`) || argv[2] === `${HEAD}:-config.yml`) return { exitCode: 0, stdout: FILE, stderr: '' }
       if (argv[1] === 'show' && argv[2] === `${HEAD}:gone.go`) return { exitCode: 128, stdout: '', stderr: "fatal: path 'gone.go' does not exist in 'aaaa'" }
       if (argv[1] === 'show') return { exitCode: 128, stdout: '', stderr: 'fatal: unable to read tree' }
       return { exitCode: 0, stdout: 'diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -3,2 +3,3 @@\n x\n+y\n x\n', stderr: '' }
     },
-    mcp: async () => ({}), complete: async () => ({ isAnswered: false, text: '' }),
+    mcp: async () => ({}),
+    complete: async () => ({ isAnswered: false, text: '' }),
   }
   const cs = [
     candidate('c1', 'code-reviewer', finding('one', 'important', 'a.go', 5, { quote: 'return toks[:len(toks)-1]' })),
@@ -82,12 +83,14 @@ test('runChecks reads each path once at the head and its hunks over the pinned r
   expect(seen.find((a) => a.includes('diff'))).toContain(`${MB}..${HEAD}`)
 })
 
-test('applyChecks writes results onto the run\'s candidates and leaves duplicates to grouping', () => {
-  const run = runOf({ candidates: {
-    c1: candidate('c1', 'code-reviewer', finding('one', 'important', 'a.go', 8)),
-    c2: candidate('c2', 'code-reviewer', finding('dup more severe', 'critical', 'a.go', 5)),
-    c3: candidate('c3', 'pr-test-analyzer', finding('other lens', 'important', 'a.go', 5)),
-  } })
+test("applyChecks writes results onto the run's candidates and leaves duplicates to grouping", () => {
+  const run = runOf({
+    candidates: {
+      c1: candidate('c1', 'code-reviewer', finding('one', 'important', 'a.go', 8)),
+      c2: candidate('c2', 'code-reviewer', finding('dup more severe', 'critical', 'a.go', 5)),
+      c3: candidate('c3', 'pr-test-analyzer', finding('other lens', 'important', 'a.go', 5)),
+    },
+  })
   const out = applyChecks(run, {
     c1: { check: { quote: 'moved', movedFrom: 8, inDiff: true }, line: 5 },
     c2: { check: { quote: 'ok', inDiff: true }, line: 5 },

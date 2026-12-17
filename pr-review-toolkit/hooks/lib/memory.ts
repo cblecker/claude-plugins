@@ -8,7 +8,8 @@ import { cutAt } from './text'
 // PR untouched for MEMORY_MAX_AGE_DAYS is evicted.
 
 export type PrMemory = {
-  v: 1; touchedAt: number
+  v: 1
+  touchedAt: number
   // The head of the last run in which the person acted (posted or dismissed): the
   // delta-first baseline when GitHub has none.
   actedHead?: string
@@ -27,7 +28,14 @@ export const memoryKey = (pr: Pick<PrMeta, 'owner' | 'repo' | 'number'>): string
 // The code at a finding's location, compared by its quote's first characters.
 export const QUOTE_PREFIX = 80
 export const quotePrefix = (quote: string | undefined): string | undefined =>
-  quote ? quote.split('\n').map((l) => l.trim()).filter(Boolean).join(' ').slice(0, QUOTE_PREFIX) : undefined
+  quote
+    ? quote
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .join(' ')
+        .slice(0, QUOTE_PREFIX)
+    : undefined
 
 const DISPOSITIONS: readonly string[] = ['posted', 'dismissed', 'parked', 'refuted']
 const SEVERITIES: readonly string[] = ['critical', 'important', 'suggestion']
@@ -40,10 +48,25 @@ export function readMemory(value: unknown): PrMemory | null {
   if (v.v !== 1 || !Array.isArray(v.findings)) return null
   const findings = v.findings.filter((f): f is PriorFinding => {
     const x = f as Record<string, unknown>
-    return !!x && typeof x.id === 'string' && typeof x.path === 'string' && typeof x.title === 'string' && typeof x.claim === 'string'
-      && typeof x.severity === 'string' && SEVERITIES.includes(x.severity) && typeof x.disposition === 'string' && DISPOSITIONS.includes(x.disposition) && typeof x.headSha === 'string'
+    return (
+      !!x &&
+      typeof x.id === 'string' &&
+      typeof x.path === 'string' &&
+      typeof x.title === 'string' &&
+      typeof x.claim === 'string' &&
+      typeof x.severity === 'string' &&
+      SEVERITIES.includes(x.severity) &&
+      typeof x.disposition === 'string' &&
+      DISPOSITIONS.includes(x.disposition) &&
+      typeof x.headSha === 'string'
+    )
   })
-  return { v: 1, touchedAt: typeof v.touchedAt === 'number' ? v.touchedAt : 0, ...(typeof v.actedHead === 'string' ? { actedHead: v.actedHead } : {}), findings }
+  return {
+    v: 1,
+    touchedAt: typeof v.touchedAt === 'number' ? v.touchedAt : 0,
+    ...(typeof v.actedHead === 'string' ? { actedHead: v.actedHead } : {}),
+    findings,
+  }
 }
 
 export function priorOf(run: Pick<RunState, 'prior'>, group: Group): PriorFinding | undefined {
@@ -81,9 +104,18 @@ export function rememberRun(mem: PrMemory | null, run: RunState, now: number): P
     const disposition = dispositionOf(run, g.id)
     if (disposition === 'posted' || disposition === 'dismissed') acted = true
     const entry: PriorFinding = {
-      id: '', path: lead.path, ...(lead.line !== undefined ? { line: lead.line } : {}), ...(quotePrefix(lead.quote) ? { quotePrefix: quotePrefix(lead.quote) } : {}),
-      title: cutAt(g.title || lead.title, MEMORY_TITLE_MAX), claim: cutAt(g.claim || lead.claim, MEMORY_CLAIM_MAX), severity: lead.severity,
-      ...(g.refutation ? { verdict: g.refutation.verdict } : {}), disposition, headSha: run.pr.headSha, runId: run.runId, groupId: g.id,
+      id: '',
+      path: lead.path,
+      ...(lead.line !== undefined ? { line: lead.line } : {}),
+      ...(quotePrefix(lead.quote) ? { quotePrefix: quotePrefix(lead.quote) } : {}),
+      title: cutAt(g.title || lead.title, MEMORY_TITLE_MAX),
+      claim: cutAt(g.claim || lead.claim, MEMORY_CLAIM_MAX),
+      severity: lead.severity,
+      ...(g.refutation ? { verdict: g.refutation.verdict } : {}),
+      disposition,
+      headSha: run.pr.headSha,
+      runId: run.runId,
+      groupId: g.id,
     }
     // This run's own entry first (it wrote one when the board was reached), else the
     // earlier finding the grouping matched.
@@ -93,15 +125,19 @@ export function rememberRun(mem: PrMemory | null, run: RunState, now: number): P
       // A finding posted or dismissed before stays so unless this run acted on it again; a
       // dismissal also lapses once the person restores the finding or its quote changes.
       const old = findings[at]!
-      const keepOld = disposition === 'parked' && (old.disposition === 'posted'
-        || (old.disposition === 'dismissed' && !run.placed?.[g.id] && old.quotePrefix === entry.quotePrefix))
+      const keepOld =
+        disposition === 'parked' &&
+        (old.disposition === 'posted' || (old.disposition === 'dismissed' && !run.placed?.[g.id] && old.quotePrefix === entry.quotePrefix))
       findings[at] = { ...entry, id: old.id, ...(keepOld ? { disposition: old.disposition } : {}) }
     } else findings.push({ ...entry, id: `m${next++}` })
   }
   let kept = findings
   if (kept.length > MEMORY_MAX_FINDINGS) {
     const over = kept.length - MEMORY_MAX_FINDINGS
-    const parked = kept.filter((f) => f.disposition === 'parked').slice(0, over).map((f) => f.id)
+    const parked = kept
+      .filter((f) => f.disposition === 'parked')
+      .slice(0, over)
+      .map((f) => f.id)
     kept = kept.filter((f) => !parked.includes(f.id)).slice(-MEMORY_MAX_FINDINGS)
   }
   const actedHead = acted ? run.pr.headSha : mem?.actedHead
@@ -110,8 +146,11 @@ export function rememberRun(mem: PrMemory | null, run: RunState, now: number): P
 
 // The PR keys to evict: memories untouched for MEMORY_MAX_AGE_DAYS, and unreadable ones.
 export function staleKeys(entries: { key: string; value: unknown }[], now: number): string[] {
-  return entries.filter((e) => e.key.startsWith('pr:')).filter((e) => {
-    const m = readMemory(e.value)
-    return !m || now - m.touchedAt > MEMORY_MAX_AGE_DAYS * DAY
-  }).map((e) => e.key)
+  return entries
+    .filter((e) => e.key.startsWith('pr:'))
+    .filter((e) => {
+      const m = readMemory(e.value)
+      return !m || now - m.touchedAt > MEMORY_MAX_AGE_DAYS * DAY
+    })
+    .map((e) => e.key)
 }

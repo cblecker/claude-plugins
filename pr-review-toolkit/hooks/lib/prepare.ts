@@ -10,7 +10,6 @@ import { inFlightError, newRunId } from './cleanup'
 import { reviewsWarning, threadsWarning } from './warnings'
 import { errorMessage } from './text'
 
-
 // Warnings recorded on the run. The collection ones live in warnings.ts, shared
 // with the board.
 const NO_LOGIN = 'Your GitHub login could not be read (get_me failed), so follow-up detection is unavailable this run.'
@@ -18,10 +17,7 @@ const DIRTY = 'Uncommitted changes are present; file reads see them, the diff do
 
 // The diff's scale, from its file count and churn (additions + deletions).
 export function scaleOf(fileCount: number, churn: number): string {
-  return fileCount > 250 || churn > 20000 ? 'very_large'
-    : fileCount > 75 || churn > 5000 ? 'large'
-      : fileCount > 20 || churn > 1000 ? 'medium'
-        : 'small'
+  return fileCount > 250 || churn > 20000 ? 'very_large' : fileCount > 75 || churn > 5000 ? 'large' : fileCount > 20 || churn > 1000 ? 'medium' : 'small'
 }
 
 // The reviewer's GitHub login; null when get_me fails or names none. Never rejects.
@@ -29,7 +25,9 @@ async function readLogin(io: Io): Promise<string | null> {
   try {
     const me = await mcpJson(io, 'get_me', {})
     return typeof me?.login === 'string' && me.login ? me.login : null
-  } catch { return null }
+  } catch {
+    return null
+  }
 }
 
 // How a run is prepared: whether a follow-up reviews only what changed (deltaFirst, off
@@ -44,7 +42,12 @@ const BASELINE_MISSING = 'The commit you last reviewed is not available, so this
 // reviewer's reviews, and detect a follow-up and its delta. Every stop is `{ error }`
 // with the fix; degraded collection is a warning on the run. Nothing is stored here: the
 // caller writes the run. A launched run still in progress is never replaced.
-export async function prepareReview(io: Io, existing: RunState | null, start: { runId: string; startedAt: number } = { runId: newRunId(), startedAt: 0 }, opts: PrepareOptions = { deltaFirst: false }): Promise<{ error: string } | { run: RunState }> {
+export async function prepareReview(
+  io: Io,
+  existing: RunState | null,
+  start: { runId: string; startedAt: number } = { runId: newRunId(), startedAt: 0 },
+  opts: PrepareOptions = { deltaFirst: false },
+): Promise<{ error: string } | { run: RunState }> {
   const busy = inFlightError(existing)
   if (busy) return { error: busy }
 
@@ -67,7 +70,9 @@ export async function prepareReview(io: Io, existing: RunState | null, start: { 
     return { error: `Could not read ${handle} from GitHub: ${errorMessage(e)}` }
   }
   if (pr.headSha !== env.head) {
-    return { error: `The checkout is at ${env.head}, but the head of ${handle} is ${pr.headSha || 'unknown'}. Unpushed local commits need a push first; if the PR has new commits, fetch them and check out its new head, then run /review-pr again.` }
+    return {
+      error: `The checkout is at ${env.head}, but the head of ${handle} is ${pr.headSha || 'unknown'}. Unpushed local commits need a push first; if the PR has new commits, fetch them and check out its new head, then run /review-pr again.`,
+    }
   }
   if (pr.state.toLowerCase() !== 'open') return { error: `${handle} is ${pr.state || 'not open'}; only an open PR can be reviewed.` }
   // A fork clone points at the fork and would pin the wrong merge base. The PR is read
@@ -75,7 +80,9 @@ export async function prepareReview(io: Io, existing: RunState | null, start: { 
   // repository that GitHub redirected; the fix is the same.
   const originRepo = `${ref.owner}/${ref.repo}`
   if (pr.baseRepo && pr.baseRepo.toLowerCase() !== originRepo.toLowerCase()) {
-    return { error: `origin points at ${originRepo}, but the base repository of ${handle} is ${pr.baseRepo}. A fork clone, or a repository that was renamed or transferred, does this. Point origin at ${pr.baseRepo} (git remote set-url origin <its URL>) and run /review-pr again.` }
+    return {
+      error: `origin points at ${originRepo}, but the base repository of ${handle} is ${pr.baseRepo}. A fork clone, or a repository that was renamed or transferred, does this. Point origin at ${pr.baseRepo} (git remote set-url origin <its URL>) and run /review-pr again.`,
+    }
   }
 
   let pinned: PinnedRange
@@ -111,7 +118,11 @@ export async function prepareReview(io: Io, existing: RunState | null, start: { 
   // Delta-first: on a PR reviewed before (on GitHub, else in memory, which also covers the
   // person's own PRs) the finders review only the files that changed since.
   let scope: Scope = { mode: 'full' }
-  const baseline = followUp?.reviewedCommit ? { from: followUp.reviewedCommit, source: 'github' as const } : remembered?.actedHead ? { from: remembered.actedHead, source: 'memory' as const } : null
+  const baseline = followUp?.reviewedCommit
+    ? { from: followUp.reviewedCommit, source: 'github' as const }
+    : remembered?.actedHead
+      ? { from: remembered.actedHead, source: 'memory' as const }
+      : null
   if (opts.deltaFirst && baseline) {
     const paths = prPaths(pinned.diff.nameStatus)
     const files = baseline.from === pr.headSha ? [] : await deltaFiles(io, env.root, baseline.from, pr.headSha, paths)
@@ -123,25 +134,50 @@ export async function prepareReview(io: Io, existing: RunState | null, start: { 
   const counts = parseShortstat(pinned.diff.shortstat)
   return {
     run: {
-      v: 3, runId: start.runId, handle, stage: 'selecting', warnings, startedAt: start.startedAt,
-      pr, checkoutPath: env.root, mergeBase: pinned.mergeBase, baseAheadCount: pinned.baseAheadCount, reviewerLogin,
+      v: 3,
+      runId: start.runId,
+      handle,
+      stage: 'selecting',
+      warnings,
+      startedAt: start.startedAt,
+      pr,
+      checkoutPath: env.root,
+      mergeBase: pinned.mergeBase,
+      baseAheadCount: pinned.baseAheadCount,
+      reviewerLogin,
       diff: pinned.diff,
       summary: {
         scale: scaleOf(counts.fileCount, counts.additions + counts.deletions),
-        changedFileCount: counts.fileCount, additions: counts.additions, deletions: counts.deletions,
+        changedFileCount: counts.fileCount,
+        additions: counts.additions,
+        deletions: counts.deletions,
         notableAreas: [],
         shapeUnavailable: false,
       },
       scope,
       // The selector fills these (stage 'selecting').
-      lenses: [], lensSource: 'selector',
-      threads: threadRead.threads, threadCollectionFailed: threadRead.failed,
-      reviews: reviewRead.reviews, reviewsCollectionFailed: reviewRead.failed,
-      ...(threadRead.reason ? { threadsError: threadRead.reason } : {}), ...(reviewRead.reason ? { reviewsError: reviewRead.reason } : {}),
+      lenses: [],
+      lensSource: 'selector',
+      threads: threadRead.threads,
+      threadCollectionFailed: threadRead.failed,
+      reviews: reviewRead.reviews,
+      reviewsCollectionFailed: reviewRead.failed,
+      ...(threadRead.reason ? { threadsError: threadRead.reason } : {}),
+      ...(reviewRead.reason ? { reviewsError: reviewRead.reason } : {}),
       followUp,
-      prior: remembered?.findings ?? [], ...(memory === 'failed' ? { memoryFailed: true } : {}),
-      slots: {}, candidates: {}, nextCandidate: 1, positives: {}, verdicts: null, groups: [], dismissed: [],
-      selected: [], drafts: [], event: null, posted: [],
+      prior: remembered?.findings ?? [],
+      ...(memory === 'failed' ? { memoryFailed: true } : {}),
+      slots: {},
+      candidates: {},
+      nextCandidate: 1,
+      positives: {},
+      verdicts: null,
+      groups: [],
+      dismissed: [],
+      selected: [],
+      drafts: [],
+      event: null,
+      posted: [],
     },
   }
 }

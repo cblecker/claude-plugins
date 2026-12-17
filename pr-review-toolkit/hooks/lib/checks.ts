@@ -12,7 +12,11 @@ import type { Hunks } from './posting'
 export const QUOTE_WINDOW = 5
 
 // The quote's lines, trimmed, blanks dropped: what must appear in the file, in order.
-const quoteLines = (quote: string): string[] => quote.split('\n').map((l) => l.trim()).filter(Boolean)
+const quoteLines = (quote: string): string[] =>
+  quote
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
 
 // Where the quote's lines, starting at file line start (0-based), end: each line holding
 // its quote line (a quote may cut a long line short), blank file lines between them
@@ -93,11 +97,13 @@ export async function runChecks(io: Io, run: Pick<RunState, 'pr' | 'checkoutPath
   const paths = [...new Set(candidates.filter((c) => c.path !== 'PR' && c.line !== undefined).map((c) => c.path))]
   const files = new Map<string, FileRead>()
   const hunks = new Map<string, Hunks | null>()
-  await Promise.all(paths.map(async (p) => {
-    const [f, h] = await Promise.all([fileAtHead(io, run, p), pathHunks(io, run, p)])
-    files.set(p, f)
-    hunks.set(p, h)
-  }))
+  await Promise.all(
+    paths.map(async (p) => {
+      const [f, h] = await Promise.all([fileAtHead(io, run, p), pathHunks(io, run, p)])
+      files.set(p, f)
+      hunks.set(p, h)
+    }),
+  )
   const out: CheckResults = Object.create(null)
   for (const c of candidates) out[c.id] = checkCandidate(c, files.get(c.path) ?? null, hunks.get(c.path) ?? null)
   return out
@@ -122,10 +128,18 @@ export const unanchored = (c: Candidate): boolean => c.check?.quote === 'missing
 // The quote check on each refuter's counter-quote, by finding id: the one fact a
 // refutation or a lower rating can rest on. One file read per distinct path.
 export type CounterCheck = { quote: QuoteCheck; line: number }
-export async function counterChecks(io: Io, run: Pick<RunState, 'pr' | 'checkoutPath'>, entries: { id: string; counterQuote?: { path: string; line: number; quote: string } }[]): Promise<Record<string, CounterCheck>> {
+export async function counterChecks(
+  io: Io,
+  run: Pick<RunState, 'pr' | 'checkoutPath'>,
+  entries: { id: string; counterQuote?: { path: string; line: number; quote: string } }[],
+): Promise<Record<string, CounterCheck>> {
   const withQuote = entries.filter((e) => e.counterQuote)
   const files = new Map<string, FileRead>()
-  await Promise.all([...new Set(withQuote.map((e) => e.counterQuote!.path))].map(async (p) => { files.set(p, await fileAtHead(io, run, p)) }))
+  await Promise.all(
+    [...new Set(withQuote.map((e) => e.counterQuote!.path))].map(async (p) => {
+      files.set(p, await fileAtHead(io, run, p))
+    }),
+  )
   const out: Record<string, CounterCheck> = Object.create(null)
   for (const e of withQuote) out[e.id] = quoteCheck(files.get(e.counterQuote!.path) ?? null, e.counterQuote!.line, e.counterQuote!.quote)
   return out

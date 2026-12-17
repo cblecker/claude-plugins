@@ -13,15 +13,33 @@ export const recordPrefix = (runId: string): string => `review-${runId}-`
 const STAGE_ORDER = ['preparing', 'selecting', 'finding', 'grouping', 'challenging', 'board', 'drafting', 'preview', 'posting', 'done', 'failed']
 
 // One agent as the record keeps it.
-const agentOf = (key: string, s: Slot) => ({ key, role: s.role, ...(s.lens ? { lens: s.lens } : {}), ...(s.groupIds ? { groups: s.groupIds } : {}), status: s.status, deposited: s.deposited, agentId: s.agentId, startedAt: s.startedAt, endedAt: s.endedAt, durationMs: s.startedAt && s.endedAt ? s.endedAt - s.startedAt : undefined, reason: s.reason, usage: s.usage })
+const agentOf = (key: string, s: Slot) => ({
+  key,
+  role: s.role,
+  ...(s.lens ? { lens: s.lens } : {}),
+  ...(s.groupIds ? { groups: s.groupIds } : {}),
+  status: s.status,
+  deposited: s.deposited,
+  agentId: s.agentId,
+  startedAt: s.startedAt,
+  endedAt: s.endedAt,
+  durationMs: s.startedAt && s.endedAt ? s.endedAt - s.startedAt : undefined,
+  reason: s.reason,
+  usage: s.usage,
+})
 
 // The totals the pane's footer and the record share: agents, tokens, cost, time.
 export function totals(run: RunState, now: number) {
   const slots = Object.values(run.slots)
   const usd = slots.reduce((n, s) => n + (s.usage?.usd ?? 0), 0)
   // A running agent counts by its live token reading until its usage is known.
-  const tokens = slots.reduce((n, s) => n + (s.usage ? s.usage.input + s.usage.output + s.usage.cacheRead + s.usage.cacheWrite : s.tokens ?? 0), 0)
-  return { agents: slots.filter((s) => s.agentId).length, tokens, usd: Math.round(usd * 10000) / 10000, elapsedMs: run.startedAt ? Math.max(0, now - run.startedAt) : 0 }
+  const tokens = slots.reduce((n, s) => n + (s.usage ? s.usage.input + s.usage.output + s.usage.cacheRead + s.usage.cacheWrite : (s.tokens ?? 0)), 0)
+  return {
+    agents: slots.filter((s) => s.agentId).length,
+    tokens,
+    usd: Math.round(usd * 10000) / 10000,
+    elapsedMs: run.startedAt ? Math.max(0, now - run.startedAt) : 0,
+  }
 }
 
 // The file a stage change writes, or null when the stage did not change. The first stage
@@ -31,7 +49,13 @@ export function recordFile(prev: RunState | null, next: RunState | null, now: nu
   if (!next || (prev && prev.runId === next.runId && prev.stage === next.stage)) return null
   const n = STAGE_ORDER.indexOf(next.stage)
   const body = {
-    v: 3, runId: next.runId, stage: next.stage, at: now, handle: next.handle, headSha: next.pr.headSha, mergeBase: next.mergeBase,
+    v: 3,
+    runId: next.runId,
+    stage: next.stage,
+    at: now,
+    handle: next.handle,
+    headSha: next.pr.headSha,
+    mergeBase: next.mergeBase,
     ...(next.error ? { error: next.error } : {}),
     totals: totals(next, now),
     agents: Object.entries(next.slots).map(([k, s]) => agentOf(k, s)),
@@ -56,7 +80,9 @@ export const sessionPointerName = (sessionId: string): string => `resume-${sessi
 // A pointer read defensively: the transcript is a file anyone can edit.
 export function readPointer(value: unknown): ResumePointer | null {
   const v = value as Partial<ResumePointer> | null
-  return v && v.v === 3 && typeof v.runId === 'string' && /^r[0-9a-z]+$/.test(v.runId) && typeof v.recordDir === 'string' && v.recordDir ? { v: 3, runId: v.runId, recordDir: v.recordDir } : null
+  return v && v.v === 3 && typeof v.runId === 'string' && /^r[0-9a-z]+$/.test(v.runId) && typeof v.recordDir === 'string' && v.recordDir
+    ? { v: 3, runId: v.runId, recordDir: v.recordDir }
+    : null
 }
 
 // A saved run read defensively, or null.
@@ -79,21 +105,33 @@ export const RESUMED_STOPPED = 'The review was interrupted when the session ende
 // gone or at another head makes the board read-only.
 export type Restored = { run: RunState; regroup: boolean }
 export function restoreRun(saved: RunState, ctx: { checkoutExists: boolean; head: string | null }): Restored {
-  const slots = Object.fromEntries(Object.entries(saved.slots).map(([k, s]) => [k, s.status === 'running' || s.status === 'starting' || s.status === 'queued' ? { ...s, status: 'lost' as const, reason: 'the session ended' } : s]))
+  const slots = Object.fromEntries(
+    Object.entries(saved.slots).map(([k, s]) => [
+      k,
+      s.status === 'running' || s.status === 'starting' || s.status === 'queued' ? { ...s, status: 'lost' as const, reason: 'the session ended' } : s,
+    ]),
+  )
   // On the board, a challenge that was in flight settles: its refuter is gone, and the
   // item keeps the verdict it had.
   const groups = isOnBoard(saved) ? settleChallenges(saved.groups) : saved.groups
   const { readOnly: _stale, ...base } = saved
   let run: RunState = { ...base, slots, groups }
   let regroup = false
-  const readOnly = !ctx.checkoutExists ? 'The checkout this review ran in is gone, so the board is read-only.' : ctx.head !== saved.pr.headSha ? 'The checkout has moved since this review, so the board is read-only.' : undefined
+  const readOnly = !ctx.checkoutExists
+    ? 'The checkout this review ran in is gone, so the board is read-only.'
+    : ctx.head !== saved.pr.headSha
+      ? 'The checkout has moved since this review, so the board is read-only.'
+      : undefined
   switch (saved.stage) {
-    case 'preparing': case 'selecting':
+    case 'preparing':
+    case 'selecting':
       run = { ...run, stage: 'failed', error: RESUMED_STOPPED }
       break
     case 'finding':
-      if (Object.values(slots).some((s) => s.role === 'finder' && s.deposited) && !readOnly) { run = { ...run, stage: 'grouping' }; regroup = true }
-      else run = { ...run, stage: 'failed', error: RESUMED_STOPPED }
+      if (Object.values(slots).some((s) => s.role === 'finder' && s.deposited) && !readOnly) {
+        run = { ...run, stage: 'grouping' }
+        regroup = true
+      } else run = { ...run, stage: 'failed', error: RESUMED_STOPPED }
       break
     case 'grouping':
       if (readOnly) run = { ...run, stage: 'failed', error: RESUMED_STOPPED }
@@ -110,7 +148,10 @@ export function restoreRun(saved: RunState, ctx: { checkoutExists: boolean; head
   }
   if (readOnly) {
     run = { ...run, readOnly }
-    if (run.stage === 'preview') { const { plan: _plan, ...rest } = run; run = { ...rest, stage: 'board' } }
+    if (run.stage === 'preview') {
+      const { plan: _plan, ...rest } = run
+      run = { ...rest, stage: 'board' }
+    }
   }
   return { run, regroup }
 }

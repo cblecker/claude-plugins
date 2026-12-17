@@ -1,6 +1,21 @@
 import type {
-  Board, BoardItem, BoardSection, Candidate, ChangeSummary, Delta, FollowUpBoard, FollowUpContext, FollowUpItem,
-  Group, ItemVerdict, LensSelection, Location, ReviewOverlap, RunState, Thread, Verdict,
+  Board,
+  BoardItem,
+  BoardSection,
+  Candidate,
+  ChangeSummary,
+  Delta,
+  FollowUpBoard,
+  FollowUpContext,
+  FollowUpItem,
+  Group,
+  ItemVerdict,
+  LensSelection,
+  Location,
+  ReviewOverlap,
+  RunState,
+  Thread,
+  Verdict,
 } from './types'
 import { RANK, route } from './rubric'
 import { reviewsWarning, threadsWarning } from './warnings'
@@ -40,8 +55,12 @@ function reviewOverlap(group: Group, threads: Thread[]): (ReviewOverlap & { thre
   const thread = o ? threads.find((t) => t.id === o.threadId) : undefined
   if (!o || !thread) return undefined
   return {
-    status: o.status, threadId: thread.id, commentId: thread.commentId || undefined, isResolved: knownResolved(thread.isResolved),
-    threadAuthor: thread.author || undefined, threadPath: thread.path || undefined,
+    status: o.status,
+    threadId: thread.id,
+    commentId: thread.commentId || undefined,
+    isResolved: knownResolved(thread.isResolved),
+    threadAuthor: thread.author || undefined,
+    threadPath: thread.path || undefined,
     threadLine: thread.line != null ? thread.line : thread.originalLine,
     ...(o.rationale ? { rationale: o.rationale } : {}),
   }
@@ -103,20 +122,34 @@ export function routeGroup(run: RunState, group: Group, context: BoardContext = 
   const verdict = itemVerdict(group, lead)
   const location: Location = lead.line !== undefined ? { path: lead.path, line: lead.line } : { path: lead.path }
   const fullFollowUp = run.scope.mode === 'full' && !!run.followUp
-  const states = fullFollowUp ? members.map((c) => changedSinceReview({ path: c.path, ...(c.line !== undefined ? { line: c.line } : {}) }, followUpDeltaOf(run.followUp))) : []
+  const states = fullFollowUp
+    ? members.map((c) => changedSinceReview({ path: c.path, ...(c.line !== undefined ? { line: c.line } : {}) }, followUpDeltaOf(run.followUp)))
+    : []
   const changed = !fullFollowUp ? undefined : states.includes(true) ? true : states.length && states.every((x) => x === false) ? false : undefined
   const overlap = reviewOverlap(group, run.threads)
   const outsideDiff = lead.check?.inDiff === false ? true : lead.check?.inDiff === true ? false : null
   const r = route({
-    severity, verdict, refutation: group.refutation, covered: overlap?.status === 'already_covered',
-    dismissedUnchanged: context.dismissedUnchanged?.(group) ?? false, outsideDiff,
-    unchangedSinceReview: changed === false, reviewedCommit: run.followUp?.reviewedCommit,
+    severity,
+    verdict,
+    refutation: group.refutation,
+    covered: overlap?.status === 'already_covered',
+    dismissedUnchanged: context.dismissedUnchanged?.(group) ?? false,
+    outsideDiff,
+    unchangedSinceReview: changed === false,
+    reviewedCommit: run.followUp?.reviewedCommit,
   })
   const fixes = uniq(members.map((c) => c.suggestedFix))
   const item: BoardItem = {
-    id: group.id, lens: uniq([lead.lens, ...members.map((c) => c.lens)]).join(', '), title: group.title || lead.title,
-    severity: r.severity, location, claim: group.claim || lead.claim, failureScenario: lead.failureScenario, wrongIf: lead.wrongIf,
-    members: group.members, verdict,
+    id: group.id,
+    lens: uniq([lead.lens, ...members.map((c) => c.lens)]).join(', '),
+    title: group.title || lead.title,
+    severity: r.severity,
+    location,
+    claim: group.claim || lead.claim,
+    failureScenario: lead.failureScenario,
+    wrongIf: lead.wrongIf,
+    members: group.members,
+    verdict,
   }
   if (lead.quote) item.quote = lead.quote
   if (fixes.length) item.suggestedFix = fixes.join('\n\n')
@@ -140,14 +173,24 @@ export function routeGroup(run: RunState, group: Group, context: BoardContext = 
 function reviewWarnings(run: RunState, failedReviewers: string[], reviewerIsAuthor: boolean, followUp: FollowUpBoard | null): string[] {
   const warnings: string[] = []
   if (run.lensSource === 'all-lenses-fallback') warnings.push('The lens selector returned invalid output, so every lens ran.')
-  if (failedReviewers.length) warnings.push(failedReviewers.join(', ') + ' did not complete, so the board is missing that coverage and the review is narrower than the reviewer list suggests.')
+  if (failedReviewers.length)
+    warnings.push(
+      failedReviewers.join(', ') + ' did not complete, so the board is missing that coverage and the review is narrower than the reviewer list suggests.',
+    )
   if (run.threadCollectionFailed && !run.threads.length) warnings.push(threadsWarning(0, run.threadsError))
-  if (run.groupingFailed) warnings.push(`The grouping step did not complete${run.groupingError ? ` (${run.groupingError.replace(/\s+/g, ' ').trim().slice(0, 120)})` : ''}, so duplicate findings are listed separately, overlap with existing threads was not checked, and earlier dismissals were not applied.`)
+  if (run.groupingFailed)
+    warnings.push(
+      `The grouping step did not complete${run.groupingError ? ` (${run.groupingError.replace(/\s+/g, ' ').trim().slice(0, 120)})` : ''}, so duplicate findings are listed separately, overlap with existing threads was not checked, and earlier dismissals were not applied.`,
+    )
   if (run.reviewsCollectionFailed && !run.reviews.length) warnings.push(reviewsWarning(0, run.reviewsError))
   if (run.memoryFailed) warnings.push('Earlier runs on this PR could not be read, so earlier dismissals were not applied.')
   if (reviewerIsAuthor) warnings.push('You opened this PR, so your own threads and comments are author notes and follow-up mode is off.')
-  if (followUp && followUp.verifierFailed) warnings.push('The follow-up verifier did not complete, so every thread is unverifiable and review-summary asks were not checked.')
-  else if (followUp && followUp.reviewedCommit && !followUp.deltaAvailable) warnings.push('What changed since your review could not be determined (usually because the branch was rewritten), so follow-up verdicts rest on the current code only.')
+  if (followUp && followUp.verifierFailed)
+    warnings.push('The follow-up verifier did not complete, so every thread is unverifiable and review-summary asks were not checked.')
+  else if (followUp && followUp.reviewedCommit && !followUp.deltaAvailable)
+    warnings.push(
+      'What changed since your review could not be determined (usually because the branch was rewritten), so follow-up verdicts rest on the current code only.',
+    )
   return warnings
 }
 
@@ -164,10 +207,15 @@ export function buildBoard(run: RunState, positives: string[], context: BoardCon
     else sections[routed.section].push(routed.item)
   }
   for (const s of BOARD_SECTIONS) sections[s].sort(compareItems)
-  const failedReviewers = Object.values(run.slots).filter((s) => s.role === 'finder' && !s.deposited).map((s) => s.lens ?? 'a lens')
+  const failedReviewers = Object.values(run.slots)
+    .filter((s) => s.role === 'finder' && !s.deposited)
+    .map((s) => s.lens ?? 'a lens')
   const login = run.reviewerLogin || ''
   const reviewerIsAuthor = login !== '' && login.toLowerCase() === String(run.pr.author || '').toLowerCase()
-  const lensSelection: LensSelection = { source: run.lensSource, rationales: Object.fromEntries(run.lenses.filter((l) => l.rationale).map((l) => [l.name, l.rationale])) }
+  const lensSelection: LensSelection = {
+    source: run.lensSource,
+    rationales: Object.fromEntries(run.lenses.filter((l) => l.rationale).map((l) => [l.name, l.rationale])),
+  }
   return {
     ...sections,
     positiveObservations: positives,
@@ -175,11 +223,15 @@ export function buildBoard(run: RunState, positives: string[], context: BoardCon
     followUp,
     reviewMeta: {
       warnings: uniq([...run.warnings, ...reviewWarnings(run, failedReviewers, reviewerIsAuthor, followUp)]),
-      reviewerIsAuthor, selectedReviewers: run.lenses.map((l) => l.name),
+      reviewerIsAuthor,
+      selectedReviewers: run.lenses.map((l) => l.name),
       lensEffort: Object.fromEntries(run.lenses.map((l) => [l.name, l.effort])),
-      failedReviewers, lensSelection,
-      threadCollectionFailed: run.threadCollectionFailed, reviewsCollectionFailed: run.reviewsCollectionFailed,
-      groupingFailed: !!run.groupingFailed, ...(run.groupingError ? { groupingError: run.groupingError } : {}),
+      failedReviewers,
+      lensSelection,
+      threadCollectionFailed: run.threadCollectionFailed,
+      reviewsCollectionFailed: run.reviewsCollectionFailed,
+      groupingFailed: !!run.groupingFailed,
+      ...(run.groupingError ? { groupingError: run.groupingError } : {}),
     },
   }
 }
@@ -203,24 +255,31 @@ export function followUpItems(followUp: { verifierFailed?: boolean }, threads: T
     })
   }
   const verdictFields = (item: Verdict | undefined, sourceText: string): Verdict => ({
-    ask: item && item.ask ? item.ask : String(sourceText || '').split('\n')[0]!.slice(0, 160),
+    ask:
+      item && item.ask
+        ? item.ask
+        : String(sourceText || '')
+            .split('\n')[0]!
+            .slice(0, 160),
     status: item && item.status ? item.status : 'unverifiable',
-    evidence: item && item.evidence
-      ? item.evidence
-      : (verifierFailed ? 'The follow-up verifier did not complete.' : 'The verifier returned no verdict for this thread.'),
+    evidence:
+      item && item.evidence ? item.evidence : verifierFailed ? 'The follow-up verifier did not complete.' : 'The verifier returned no verdict for this thread.',
     fixedIn: item && item.fixedIn ? item.fixedIn : undefined,
   })
-  const threadItems: Omit<FollowUpItem, 'id'>[] = threads.map((thread) => Object.assign({
-    threadId: thread.id,
-    commentId: thread.commentId || undefined,
-    path: thread.path,
-    line: thread.line != null ? thread.line : thread.originalLine,
-    isResolved: knownResolved(thread.isResolved),
-    isOutdated: knownResolved(thread.isOutdated),
-  }, verdictFields(byThread.get(thread.id), thread.body)))
-  return threadItems
-    .concat(summaryItems.map((item) => verdictFields(item, '')))
-    .map((item, index) => Object.assign({ id: 'P' + (index + 1) }, item))
+  const threadItems: Omit<FollowUpItem, 'id'>[] = threads.map((thread) =>
+    Object.assign(
+      {
+        threadId: thread.id,
+        commentId: thread.commentId || undefined,
+        path: thread.path,
+        line: thread.line != null ? thread.line : thread.originalLine,
+        isResolved: knownResolved(thread.isResolved),
+        isOutdated: knownResolved(thread.isOutdated),
+      },
+      verdictFields(byThread.get(thread.id), thread.body),
+    ),
+  )
+  return threadItems.concat(summaryItems.map((item) => verdictFields(item, ''))).map((item, index) => Object.assign({ id: 'P' + (index + 1) }, item))
 }
 
 // Only a delta that could actually be computed: there must be a reviewed
@@ -250,16 +309,26 @@ export function followUpBoard(followUp: FollowUpContext, verdicts: Verdict[] | n
 // Board edits from the pane. Each returns a new board (the given one when nothing
 // moves); ids never change.
 export function findItem(b: Board, id: string): { section: BoardSection; index: number } | null {
-  for (const s of BOARD_SECTIONS) { const i = b[s].findIndex((x) => x.id === id); if (i >= 0) return { section: s, index: i } }
+  for (const s of BOARD_SECTIONS) {
+    const i = b[s].findIndex((x) => x.id === id)
+    if (i >= 0) return { section: s, index: i }
+  }
   return null
 }
 
 export const DISMISSED = 'Dismissed by you.'
 
-const copySections = (b: Board): Board => ({ ...b, recommendedToPost: [...b.recommendedToPost], discussionOnly: [...b.discussionOnly], alreadyCovered: [...b.alreadyCovered], discarded: [...b.discarded] })
+const copySections = (b: Board): Board => ({
+  ...b,
+  recommendedToPost: [...b.recommendedToPost],
+  discussionOnly: [...b.discussionOnly],
+  alreadyCovered: [...b.alreadyCovered],
+  discarded: [...b.discarded],
+})
 
 function move(b: Board, id: string, to: BoardSection, note?: string): Board {
-  const at = findItem(b, id); if (!at || at.section === to) return b
+  const at = findItem(b, id)
+  if (!at || at.section === to) return b
   const next = copySections(b)
   const [item] = next[at.section].splice(at.index, 1)
   if (!item) return b
@@ -290,6 +359,7 @@ export function replaceItem(b: Board, item: BoardItem, section: BoardSection): B
 // "Too picky": every recommended finding that is not critical and not changed
 // since the reviewer's last review moves to Other findings.
 export function tooPicky(b: Board): Board {
-  return b.recommendedToPost.filter((i) => i.severity !== 'critical' && i.changedSinceLastReview !== true)
+  return b.recommendedToPost
+    .filter((i) => i.severity !== 'critical' && i.changedSinceLastReview !== true)
     .reduce((acc, i) => move(acc, i.id, 'discussionOnly', 'Demoted at your request.'), b)
 }

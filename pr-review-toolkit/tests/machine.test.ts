@@ -1,5 +1,18 @@
 import { expect, test } from 'claude-code/testing'
-import { advance, agentEnded, begin, challenge, grouped, prepared, refuterSlots, selected, skipChallenges, spawnName, spawned, tick } from '../hooks/lib/machine'
+import {
+  advance,
+  agentEnded,
+  begin,
+  challenge,
+  grouped,
+  prepared,
+  refuterSlots,
+  selected,
+  skipChallenges,
+  spawnName,
+  spawned,
+  tick,
+} from '../hooks/lib/machine'
 import type { Limits } from '../hooks/lib/machine'
 import { DEFAULT_OPTIONS, limitsFor } from '../hooks/lib/engine'
 import { applyFindings, applyRefutations, NOT_READY } from '../hooks/lib/deposit'
@@ -17,7 +30,11 @@ test('begin starts a run being prepared, unless one is being made or posted', ()
   expect(out.run).toMatchObject({ runId: 'r1', stage: 'preparing', startedAt: 5 })
   expect(out.effects).toEqual([{ kind: 'prepare' }])
   const busy = runOf({ stage: 'finding' })
-  expect(begin(busy, 'r2', 5)).toEqual({ run: busy, effects: [], refused: 'A review run is already in progress for o/r#1; cancel it in the review pane first.' })
+  expect(begin(busy, 'r2', 5)).toEqual({
+    run: busy,
+    effects: [],
+    refused: 'A review run is already in progress for o/r#1; cancel it in the review pane first.',
+  })
   // A replaced board run's challenges still running are stopped.
   const replaced = begin(runOf({ stage: 'board', slots: { 'refuter:1': slot({ role: 'refuter', agentId: 'ref1' }) } }), 'r2', 5)
   expect(replaced.run!.runId).toBe('r2')
@@ -40,7 +57,11 @@ test('selection makes a finder slot per lens, the verifier on a follow-up, and s
   const out = selected(runOf({ stage: 'selecting', followUp }), 'r1', sel, L())
   expect(Object.keys(out.run!.slots).length).toBe(9)
   expect(out.run!.slots.verifier).toMatchObject({ role: 'verifier', status: 'queued' })
-  expect(out.effects).toEqual([{ kind: 'spawn', slot: 'lens:code-reviewer' }, { kind: 'spawn', slot: 'lens:silent-failure-hunter' }, { kind: 'spawn', slot: 'lens:pr-test-analyzer' }])
+  expect(out.effects).toEqual([
+    { kind: 'spawn', slot: 'lens:code-reviewer' },
+    { kind: 'spawn', slot: 'lens:silent-failure-hunter' },
+    { kind: 'spawn', slot: 'lens:pr-test-analyzer' },
+  ])
   expect(Object.values(out.run!.slots).filter((s) => s.status === 'starting').length).toBe(3)
   expect(out.run!.stage).toBe('finding')
   expect(out.run!.lensSource).toBe('all-lenses-fallback')
@@ -48,7 +69,9 @@ test('selection makes a finder slot per lens, the verifier on a follow-up, and s
 
 // ---- agents ----
 
-const finding2 = runOf({ slots: { 'lens:a': slot({ lens: 'a', status: 'starting', agentId: undefined }), 'lens:b': slot({ lens: 'b', status: 'queued', agentId: undefined }) } })
+const finding2 = runOf({
+  slots: { 'lens:a': slot({ lens: 'a', status: 'starting', agentId: undefined }), 'lens:b': slot({ lens: 'b', status: 'queued', agentId: undefined }) },
+})
 
 test('a spawn that answers runs the slot under its id with a deadline; a refusal fails it', () => {
   const out = spawned(finding2, 'r1', 'lens:a', { agentId: 'ag1' }, L({ capacity: 1 }))
@@ -66,7 +89,10 @@ test('a spawn the concurrency limit refused is queued again, until maxAttempts',
   const last = { ...finding2, slots: { ...finding2.slots, 'lens:a': { ...finding2.slots['lens:a']!, attempts: 4 } } }
   expect(spawned(last, 'r1', 'lens:a', { threw: '20 spawns are running at once' }, L()).run!.slots['lens:a']).toMatchObject({ status: 'failed', attempts: 5 })
   // Any other throw fails the slot at once.
-  expect(spawned(finding2, 'r1', 'lens:a', { threw: 'unknown agent type' }, L()).run!.slots['lens:a']).toMatchObject({ status: 'failed', reason: 'not started: unknown agent type' })
+  expect(spawned(finding2, 'r1', 'lens:a', { threw: 'unknown agent type' }, L()).run!.slots['lens:a']).toMatchObject({
+    status: 'failed',
+    reason: 'not started: unknown agent type',
+  })
 })
 
 test('an agent nobody wants any more is stopped: a cancelled run, another run', () => {
@@ -75,10 +101,15 @@ test('an agent nobody wants any more is stopped: a cancelled run, another run', 
   expect(spawned(finding2, 'r2', 'lens:a', { agentId: 'ag9' }, L()).effects).toEqual([{ kind: 'stop', agentId: 'ag9' }])
 })
 
-const twoRunning = (over: Partial<RunState> = {}) => runOf({
-  slots: { 'lens:a': slot({ lens: 'a', agentId: 'ag1' }), 'lens:b': slot({ lens: 'b', agentId: 'ag2' }), 'lens:c': slot({ lens: 'c', status: 'queued', agentId: undefined }) },
-  ...over,
-})
+const twoRunning = (over: Partial<RunState> = {}) =>
+  runOf({
+    slots: {
+      'lens:a': slot({ lens: 'a', agentId: 'ag1' }),
+      'lens:b': slot({ lens: 'b', agentId: 'ag2' }),
+      'lens:c': slot({ lens: 'c', status: 'queued', agentId: undefined }),
+    },
+    ...over,
+  })
 
 test('an ended agent settles its slot: done with its deposit, failed without; a queued slot takes its place', () => {
   const deposited = applyFindings(twoRunning({ lenses: [] }), 'ag1', { findings: [finding('t')] }).run!
@@ -91,17 +122,22 @@ test('an ended agent settles its slot: done with its deposit, failed without; a 
 })
 
 test('when every finder has settled the run groups; when none deposited it fails and says why', () => {
-  const run = applyFindings(runOf({ slots: { 'lens:a': slot({ lens: 'a', agentId: 'ag1' }), 'lens:b': slot({ lens: 'b', agentId: 'ag2' }) } }), 'ag1', { findings: [] }).run!
+  const run = applyFindings(runOf({ slots: { 'lens:a': slot({ lens: 'a', agentId: 'ag1' }), 'lens:b': slot({ lens: 'b', agentId: 'ag2' }) } }), 'ag1', {
+    findings: [],
+  }).run!
   const one = agentEnded(run, 'ag1', {}, L()).run!
   expect(one.stage).toBe('finding')
   const both = agentEnded(one, 'ag2', {}, L())
   expect(both.run!.stage).toBe('grouping')
   expect(both.effects).toEqual([{ kind: 'group' }])
   const none = runOf({ slots: { 'lens:a': slot({ lens: 'a', agentId: 'ag1' }) } })
-  expect(agentEnded(none, 'ag1', { failed: 'ended with error' }, L()).run).toMatchObject({ stage: 'failed', error: 'No review lens completed (ended with error). Check the finder model option, then run /review-pr again.' })
+  expect(agentEnded(none, 'ag1', { failed: 'ended with error' }, L()).run).toMatchObject({
+    stage: 'failed',
+    error: 'No review lens completed (ended with error). Check the finder model option, then run /review-pr again.',
+  })
 })
 
-test('an agent that ended before its id was written is settled by the tick from the session\'s list', () => {
+test("an agent that ended before its id was written is settled by the tick from the session's list", () => {
   const run = twoRunning()
   // Its turn.complete came first and found no slot.
   expect(agentEnded(run, 'ag-early', {}, L()).run).toBe(run)
@@ -114,8 +150,13 @@ test('an agent that ended before its id was written is settled by the tick from 
   expect(tick(run, { byId: { ag2: 'running' }, byName: {} }, L({ now: 30000 })).run!.slots['lens:a']!.status).toBe('running')
 })
 
-test('the tick stops an agent past its deadline, and adopts a starting slot\'s agent by spawn name', () => {
-  const late = runOf({ slots: { 'lens:a': slot({ lens: 'a', agentId: 'ag1', deadlineAt: 500 }), 'lens:b': slot({ lens: 'b', status: 'starting', agentId: undefined, startedAt: 0 }) } })
+test("the tick stops an agent past its deadline, and adopts a starting slot's agent by spawn name", () => {
+  const late = runOf({
+    slots: {
+      'lens:a': slot({ lens: 'a', agentId: 'ag1', deadlineAt: 500 }),
+      'lens:b': slot({ lens: 'b', status: 'starting', agentId: undefined, startedAt: 0 }),
+    },
+  })
   const name = spawnName('r1', 'lens:b')
   expect(name).toBe('prt-r1-lens-b')
   const out = tick(late, { byId: { ag1: 'running', ag7: 'running' }, byName: { [name]: 'ag7' } }, L({ now: 200000 }))
@@ -138,20 +179,28 @@ test('a deposit from an agent whose spawn is still being recorded is told to cal
 
 // ---- challenges ----
 
-const groupedRun = () => runOf({
-  stage: 'grouping',
-  candidates: {
-    c1: { ...candidate('c1', 'code-reviewer', finding('crit', 'critical', 'a.go', 3)), check: ok },
-    c2: { ...candidate('c2', 'code-reviewer', finding('imp', 'important', 'a.go', 9)), check: ok },
-    c3: { ...candidate('c3', 'code-reviewer', finding('sug', 'suggestion', 'b.go', 1)), check: ok },
-    c4: { ...candidate('c4', 'code-reviewer', finding('lost', 'critical', 'c.go', 1)), check: { quote: 'missing' as const, inDiff: null } },
-    c5: { ...candidate('c5', 'code-reviewer', finding('covered', 'important', 'd.go', 1)), check: ok },
-    c6: { ...candidate('c6', 'code-reviewer', finding('imp2', 'important', 'e.go', 2)), check: ok },
-  },
-  threads: [{ id: 'T1', path: 'd.go', author: 'x', body: 'y', replies: [] }],
-})
+const groupedRun = () =>
+  runOf({
+    stage: 'grouping',
+    candidates: {
+      c1: { ...candidate('c1', 'code-reviewer', finding('crit', 'critical', 'a.go', 3)), check: ok },
+      c2: { ...candidate('c2', 'code-reviewer', finding('imp', 'important', 'a.go', 9)), check: ok },
+      c3: { ...candidate('c3', 'code-reviewer', finding('sug', 'suggestion', 'b.go', 1)), check: ok },
+      c4: { ...candidate('c4', 'code-reviewer', finding('lost', 'critical', 'c.go', 1)), check: { quote: 'missing' as const, inDiff: null } },
+      c5: { ...candidate('c5', 'code-reviewer', finding('covered', 'important', 'd.go', 1)), check: ok },
+      c6: { ...candidate('c6', 'code-reviewer', finding('imp2', 'important', 'e.go', 2)), check: ok },
+    },
+    threads: [{ id: 'T1', path: 'd.go', author: 'x', body: 'y', replies: [] }],
+  })
 const G = (id: string, m: string, over: Partial<Group> = {}): Group => ({ id, members: [m], challenge: 'none', ...over })
-const groups = [G('F1', 'c1'), G('F2', 'c2'), G('F3', 'c4'), G('F4', 'c5', { overlap: { status: 'already_covered', threadId: 'T1' } }), G('F5', 'c6'), G('F6', 'c3')]
+const groups = [
+  G('F1', 'c1'),
+  G('F2', 'c2'),
+  G('F3', 'c4'),
+  G('F4', 'c5', { overlap: { status: 'already_covered', threadId: 'T1' } }),
+  G('F5', 'c6'),
+  G('F6', 'c3'),
+]
 
 test('grouping queues refuters for critical and important groups, critical first, under the cap', () => {
   const out = grouped(groupedRun(), 'r1', { groups, positives: ['p'] }, L({ refuteCap: 2, groupsPerRefuter: 4 }))
@@ -195,10 +244,22 @@ test('verdicts land, the refuter ends, and the board is routed by the rubric', (
   const challenging = grouped(groupedRun(), 'r1', { groups, positives: [] }, L({ refuteCap: 2 })).run!
   const running = spawned(challenging, 'r1', 'refuter:1', { agentId: 'rf1' }, L()).run!
   expect(running.groups.filter((g) => g.challenge === 'running').map((g) => g.id)).toEqual(['F1', 'F2'])
-  const deposited = applyRefutations(running, 'rf1', [
-    { id: 'F1', verdict: 'survived', reasoning: 'reachable', severity: 'critical', introducedByPr: 'yes' },
-    { id: 'F2', verdict: 'refuted', reasoning: 'guarded', severity: 'important', introducedByPr: 'yes', counterQuote: { path: 'a.go', line: 8, quote: 'if x == nil { return }' } },
-  ], { F2: { quote: 'missing', line: 8 } }).run!
+  const deposited = applyRefutations(
+    running,
+    'rf1',
+    [
+      { id: 'F1', verdict: 'survived', reasoning: 'reachable', severity: 'critical', introducedByPr: 'yes' },
+      {
+        id: 'F2',
+        verdict: 'refuted',
+        reasoning: 'guarded',
+        severity: 'important',
+        introducedByPr: 'yes',
+        counterQuote: { path: 'a.go', line: 8, quote: 'if x == nil { return }' },
+      },
+    ],
+    { F2: { quote: 'missing', line: 8 } },
+  ).run!
   expect(deposited.groups.find((g) => g.id === 'F2')!.refutation!.verdict).toBe('contested')
   const out = agentEnded(deposited, 'rf1', {}, L())
   expect(out.run!.stage).toBe('board')
@@ -246,10 +307,24 @@ test('advance leaves a run alone that is not waiting on agents', () => {
   expect(advance(r, L())).toEqual({ run: r, effects: [] })
 })
 
-test('a refutation whose counter-quote only repeats the finding\'s own quote is contested', () => {
+test("a refutation whose counter-quote only repeats the finding's own quote is contested", () => {
   const challenging = grouped(groupedRun(), 'r1', { groups, positives: [] }, L({ refuteCap: 1 })).run!
   const running = spawned(challenging, 'r1', 'refuter:1', { agentId: 'rf1' }, L()).run!
-  const out = applyRefutations(running, 'rf1', [{ id: 'F1', verdict: 'refuted', reasoning: 'see', severity: 'critical', introducedByPr: 'yes', counterQuote: { path: 'a.go', line: 3, quote: 'code for crit' } }], { F1: { quote: 'ok', line: 3 } }).run!
+  const out = applyRefutations(
+    running,
+    'rf1',
+    [
+      {
+        id: 'F1',
+        verdict: 'refuted',
+        reasoning: 'see',
+        severity: 'critical',
+        introducedByPr: 'yes',
+        counterQuote: { path: 'a.go', line: 3, quote: 'code for crit' },
+      },
+    ],
+    { F1: { quote: 'ok', line: 3 } },
+  ).run!
   expect(out.groups.find((g) => g.id === 'F1')!.refutation).toMatchObject({ verdict: 'contested', counterCheck: 'missing' })
 })
 
@@ -282,7 +357,21 @@ test('a re-route leaves an item the person placed where they put it, and one tha
   // F1, recommended and selected, is refuted on a second look and leaves the selection.
   let r2 = challenge(onBoard(), 'F1', L()).run!
   r2 = spawned(r2, 'r1', 'refuter:1', { agentId: 'rf1' }, L()).run!
-  r2 = applyRefutations(r2, 'rf1', [{ id: 'F1', verdict: 'refuted', reasoning: 'guarded', severity: 'critical', introducedByPr: 'yes', counterQuote: { path: 'a.go', line: 1, quote: 'if guard() { return }' } }], { F1: { quote: 'ok', line: 1 } }).run!
+  r2 = applyRefutations(
+    r2,
+    'rf1',
+    [
+      {
+        id: 'F1',
+        verdict: 'refuted',
+        reasoning: 'guarded',
+        severity: 'critical',
+        introducedByPr: 'yes',
+        counterQuote: { path: 'a.go', line: 1, quote: 'if guard() { return }' },
+      },
+    ],
+    { F1: { quote: 'ok', line: 1 } },
+  ).run!
   r2 = agentEnded(r2, 'rf1', {}, L()).run!
   expect(r2.board!.discussionOnly.find((i) => i.id === 'F1')!.verdict).toBe('refuted')
   expect(r2.selected).toEqual([])

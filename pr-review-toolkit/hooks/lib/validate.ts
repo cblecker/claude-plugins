@@ -28,11 +28,14 @@ function checkoutRelative(path: string, root: string): string | null {
 // One finding, or the errors in it. A lens used to the pre-3.0 shape may send
 // `location: { path, line }`; it is read as path and line.
 function finding(raw: unknown, i: number, errors: string[], root: string): Finding | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { errors.push(`findings[${i}] must be an object`); return null }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    errors.push(`findings[${i}] must be an object`)
+    return null
+  }
   const f = raw as Record<string, unknown>
-  const loc = f.location && typeof f.location === 'object' ? f.location as Record<string, unknown> : {}
+  const loc = f.location && typeof f.location === 'object' ? (f.location as Record<string, unknown>) : {}
   const given = str(f.path) || str(loc.path)
-  const path = given === 'PR' ? given : given ? checkoutRelative(given, root) ?? '' : ''
+  const path = given === 'PR' ? given : given ? (checkoutRelative(given, root) ?? '') : ''
   const line = f.line ?? loc.line
   const at = `findings[${i}]`
   const before = errors.length
@@ -43,14 +46,22 @@ function finding(raw: unknown, i: number, errors: string[], root: string): Findi
   if (line !== undefined && line !== null) {
     if (path === 'PR') errors.push(`${at}: a PR-wide finding (path "PR") has no line`)
     else if (!Number.isInteger(line) || (line as number) < 1) errors.push(`${at}.line must be a positive integer`)
-    else if (str(f.quote).replace(/\s/g, '').length < MIN_QUOTE) errors.push(`${at}.quote is required with a line: copy the exact code line(s) at ${path}:${line} that show the problem`)
+    else if (str(f.quote).replace(/\s/g, '').length < MIN_QUOTE)
+      errors.push(`${at}.quote is required with a line: copy the exact code line(s) at ${path}:${line} that show the problem`)
   }
   if (errors.length > before) return null
   const out: Finding = {
-    path, severity: str(f.severity) as Severity, title: str(f.title), claim: str(f.claim),
-    failureScenario: str(f.failureScenario), wrongIf: str(f.wrongIf),
+    path,
+    severity: str(f.severity) as Severity,
+    title: str(f.title),
+    claim: str(f.claim),
+    failureScenario: str(f.failureScenario),
+    wrongIf: str(f.wrongIf),
   }
-  if (path !== 'PR' && Number.isInteger(line)) { out.line = line as number; out.quote = String(f.quote) }
+  if (path !== 'PR' && Number.isInteger(line)) {
+    out.line = line as number
+    out.quote = String(f.quote)
+  }
   if (str(f.suggestedFix)) out.suggestedFix = str(f.suggestedFix)
   return out
 }
@@ -102,8 +113,13 @@ const VERDICTS: readonly string[] = ['refuted', 'narrowed', 'survived', 'unverif
 const INTRODUCED: readonly string[] = ['yes', 'no', 'unclear']
 
 export type RefutationEntry = {
-  id: string; verdict: 'refuted' | 'narrowed' | 'survived' | 'unverifiable'; reasoning: string; severity: Severity
-  introducedByPr: 'yes' | 'no' | 'unclear'; counterQuote?: { path: string; line: number; quote: string }; tightenedClaim?: string
+  id: string
+  verdict: 'refuted' | 'narrowed' | 'survived' | 'unverifiable'
+  reasoning: string
+  severity: Severity
+  introducedByPr: 'yes' | 'no' | 'unclear'
+  counterQuote?: { path: string; line: number; quote: string }
+  tightenedClaim?: string
 }
 
 // A refuter's deposit: one verdict per finding it was given (`ids`), each complete. A
@@ -127,7 +143,7 @@ export function validateRefutations(input: unknown, ids: readonly string[], root
     if (!str(v.reasoning)) errors.push(`${at}.reasoning is required`)
     if (!SEVERITIES.includes(str(v.severity))) errors.push(`${at}.severity must be critical|important|suggestion`)
     if (!INTRODUCED.includes(str(v.introducedByPr))) errors.push(`${at}.introducedByPr must be yes|no|unclear`)
-    const cq = v.counterQuote && typeof v.counterQuote === 'object' ? v.counterQuote as Record<string, unknown> : null
+    const cq = v.counterQuote && typeof v.counterQuote === 'object' ? (v.counterQuote as Record<string, unknown>) : null
     const cqPath = cq && str(cq.path) ? checkoutRelative(str(cq.path), root) : null
     const cqOk = !!cq && !!cqPath && Number.isInteger(cq.line) && (cq.line as number) >= 1 && str(cq.quote).replace(/\s/g, '').length >= MIN_QUOTE
     if (cq && str(cq.path) && !cqPath) errors.push(`${at}.counterQuote.path ${pathRule(root)}`)
@@ -135,7 +151,13 @@ export function validateRefutations(input: unknown, ids: readonly string[], root
     if (str(v.verdict) === 'narrowed' && !str(v.tightenedClaim)) errors.push(`${at}.tightenedClaim is required for narrowed`)
     if (errors.length > before) return
     seen.add(id)
-    const e: RefutationEntry = { id, verdict: str(v.verdict) as RefutationEntry['verdict'], reasoning: str(v.reasoning), severity: str(v.severity) as Severity, introducedByPr: str(v.introducedByPr) as RefutationEntry['introducedByPr'] }
+    const e: RefutationEntry = {
+      id,
+      verdict: str(v.verdict) as RefutationEntry['verdict'],
+      reasoning: str(v.reasoning),
+      severity: str(v.severity) as Severity,
+      introducedByPr: str(v.introducedByPr) as RefutationEntry['introducedByPr'],
+    }
     if (cqOk) e.counterQuote = { path: cqPath!, line: cq!.line as number, quote: String(cq!.quote) }
     if (str(v.tightenedClaim)) e.tightenedClaim = str(v.tightenedClaim)
     entries.push(e)

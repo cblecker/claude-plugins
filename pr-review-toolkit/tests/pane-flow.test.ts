@@ -15,11 +15,19 @@ const LINK = 'https://evil.example/x'
 // The model: a selection that picks code-reviewer, a grouping that keeps every candidate
 // apart and the first positive.
 const model = (prompt: string): string | null => {
-  if (prompt.includes('## Available lenses')) return '{"lenses":[{"name":"code-reviewer","rationale":"always"}],"shape":{"fileCount":2,"additions":5,"deletions":1,"notableAreas":["a.go"]}}'
+  if (prompt.includes('## Available lenses'))
+    return '{"lenses":[{"name":"code-reviewer","rationale":"always"}],"shape":{"fileCount":2,"additions":5,"deletions":1,"notableAreas":["a.go"]}}'
   if (prompt.startsWith('Group candidate findings')) return '{"groups":[{"members":["c1"]},{"members":["c2"]}],"keepPositives":[0]}'
   return null
 }
-const turnEnd = (agentId: string, reason: 'answer' | 'error' = 'answer') => ({ answer: '', durationMs: 5, isAborted: false, turnId: 't-' + agentId, agentId, reason })
+const turnEnd = (agentId: string, reason: 'answer' | 'error' = 'answer') => ({
+  answer: '',
+  durationMs: 5,
+  isAborted: false,
+  turnId: 't-' + agentId,
+  agentId,
+  reason,
+})
 
 test('a review goes from /review-pr to posted through the pane, with its own agents', async ($, on) => {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
@@ -52,14 +60,45 @@ test('a review goes from /review-pr to posted through the pane, with its own age
   expect(w.viewed).toEqual([lens])
 
   // The lens deposits; its candidates are checked against the head.
-  const deposit = await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_findings', agentId: lens, findings: [
-    { path: 'a.go', line: 4, quote: 'return split(s)[:1]', severity: 'critical', title: 'Parser drops tokens', claim: `Only the first token is kept, see [the docs](${LINK})`, failureScenario: 'parse("a b") returns ["a"]', wrongIf: 'callers only ever pass one token' },
-    { path: 'b.go', line: 4, quote: '_ = os.ReadFile(p)', severity: 'important', title: 'Error is swallowed', claim: 'The read error is dropped', failureScenario: 'a missing file loads as empty', wrongIf: 'an empty config is valid' },
-  ], positiveObservations: ['Clear names'] } as Parameters<typeof $.tool.call>[0])
+  const deposit = await $.tool.call({
+    tool: 'mcp__pr-review-toolkit__submit_findings',
+    agentId: lens,
+    findings: [
+      {
+        path: 'a.go',
+        line: 4,
+        quote: 'return split(s)[:1]',
+        severity: 'critical',
+        title: 'Parser drops tokens',
+        claim: `Only the first token is kept, see [the docs](${LINK})`,
+        failureScenario: 'parse("a b") returns ["a"]',
+        wrongIf: 'callers only ever pass one token',
+      },
+      {
+        path: 'b.go',
+        line: 4,
+        quote: '_ = os.ReadFile(p)',
+        severity: 'important',
+        title: 'Error is swallowed',
+        claim: 'The read error is dropped',
+        failureScenario: 'a missing file loads as empty',
+        wrongIf: 'an empty config is valid',
+      },
+    ],
+    positiveObservations: ['Clear names'],
+  } as Parameters<typeof $.tool.call>[0])
   expect(deposit.result).toMatch(/^accepted/)
   expect(deposit.isEnd).toBe(true)
   // Its report never reaches the conversation.
-  expect(await $.agent.report({ agentId: lens, subagentType: 'pr-review-toolkit:lens-code-reviewer', provider: { plugin: 'pr-review-toolkit', tier: 'user' }, status: 'completed', text: 'done' } as Parameters<typeof $.agent.report>[0])).toMatchObject({ consumed: expect.any(String) })
+  expect(
+    await $.agent.report({
+      agentId: lens,
+      subagentType: 'pr-review-toolkit:lens-code-reviewer',
+      provider: { plugin: 'pr-review-toolkit', tier: 'user' },
+      status: 'completed',
+      text: 'done',
+    } as Parameters<typeof $.agent.report>[0]),
+  ).toMatchObject({ consumed: expect.any(String) })
 
   // The lens ends: grouping, then a refuter for the two challengeable groups.
   w.ended[lens] = 'completed'
@@ -74,10 +113,21 @@ test('a review goes from /review-pr to posted through the pane, with its own age
   expect(await shows(/^Challenging the findings… 0 of 2$/)).toBe(true)
 
   // F1 survives; F2 is refuted with a counter-quote that is in the code.
-  const verdicts = await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_refutation', agentId: refuter, verdicts: [
-    { id: 'F1', verdict: 'survived', reasoning: 'parse is called with whole lines', severity: 'critical', introducedByPr: 'yes' },
-    { id: 'F2', verdict: 'refuted', reasoning: 'load is only called after an existence check', severity: 'suggestion', introducedByPr: 'yes', counterQuote: { path: 'b.go', line: 3, quote: 'func load() {' } },
-  ] } as Parameters<typeof $.tool.call>[0])
+  const verdicts = await $.tool.call({
+    tool: 'mcp__pr-review-toolkit__submit_refutation',
+    agentId: refuter,
+    verdicts: [
+      { id: 'F1', verdict: 'survived', reasoning: 'parse is called with whole lines', severity: 'critical', introducedByPr: 'yes' },
+      {
+        id: 'F2',
+        verdict: 'refuted',
+        reasoning: 'load is only called after an existence check',
+        severity: 'suggestion',
+        introducedByPr: 'yes',
+        counterQuote: { path: 'b.go', line: 3, quote: 'func load() {' },
+      },
+    ],
+  } as Parameters<typeof $.tool.call>[0])
   expect(verdicts.result).toMatch(/^accepted/)
   w.ended[refuter] = 'completed'
   await $.turn.complete(turnEnd(refuter))
@@ -102,7 +152,10 @@ test('a review goes from /review-pr to posted through the pane, with its own age
   await ui.press({ key: 'draft' })
   expect(w.prompts.at(-1)).toMatch(/^Draft review comments for the items selected in the review pane, following the drafting rules below/)
   expect(w.prompts.at(-1)).toContain('<drafting-rules>\nDRAFTING RULES\n</drafting-rules>')
-  const drafts = await $.tool.call({ tool: 'mcp__pr-review-toolkit__set_drafts', drafts: [{ id: 'F1', kind: 'line', path: 'a.go', line: 4, body: 'This keeps only the first token.' }] } as Parameters<typeof $.tool.call>[0])
+  const drafts = await $.tool.call({
+    tool: 'mcp__pr-review-toolkit__set_drafts',
+    drafts: [{ id: 'F1', kind: 'line', path: 'a.go', line: 4, body: 'This keeps only the first token.' }],
+  } as Parameters<typeof $.tool.call>[0])
   expect(drafts.result).toMatch(/^accepted/)
   await ui.press({ key: 'post' })
   expect(w.writes.map((x) => x.key)).toEqual(WRITES)
@@ -147,7 +200,12 @@ test('a GitHub server that needs sign-in fails the review at once; Try again sta
 
 test('a lens that ends without a report is missing coverage, named on the board', async ($, on) => {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
-  const w = world(on, { model: (p) => (p.includes('## Available lenses') ? '{"lenses":[{"name":"code-reviewer","rationale":"r"},{"name":"pr-test-analyzer","rationale":"t"}],"shape":{"fileCount":1,"additions":1,"deletions":0,"notableAreas":[]}}' : null) })
+  const w = world(on, {
+    model: (p) =>
+      p.includes('## Available lenses')
+        ? '{"lenses":[{"name":"code-reviewer","rationale":"r"},{"name":"pr-test-analyzer","rationale":"t"}],"shape":{"fileCount":1,"additions":1,"deletions":0,"notableAreas":[]}}'
+        : null,
+  })
   await $.session.start(START)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await $.command.run(REVIEW)
@@ -162,9 +220,14 @@ test('a lens that ends without a report is missing coverage, named on the board'
   await ui.unmount()
 })
 
-test('a model class the engine refuses runs on the session\'s model, named on the board', async ($, on) => {
+test("a model class the engine refuses runs on the session's model, named on the board", async ($, on) => {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
-  const w = world(on, { model: (p, m) => { if (m === 'haiku') throw new Error('model haiku is not available'); return model(p) } })
+  const w = world(on, {
+    model: (p, m) => {
+      if (m === 'haiku') throw new Error('model haiku is not available')
+      return model(p)
+    },
+  })
   await $.session.start(START)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await $.command.run(REVIEW)
@@ -174,7 +237,9 @@ test('a model class the engine refuses runs on the session\'s model, named on th
   await $.turn.complete(turnEnd(cr))
   await clock.settle()
   expect(w.models).toEqual(['haiku', 'claude-test'])
-  expect(await ui.find({ type: 'Text', text: /^⚠ Lens selection could not use the haiku model, so it ran on the session's model \(claude-test\)\.$/ })).toBeDefined()
+  expect(
+    await ui.find({ type: 'Text', text: /^⚠ Lens selection could not use the haiku model, so it ran on the session's model \(claude-test\)\.$/ }),
+  ).toBeDefined()
   await ui.unmount()
 })
 
@@ -189,7 +254,10 @@ test('/review-pr while a review is being made says so and starts nothing', async
   expect(w.spawns.length).toBe(1)
 })
 
-const oneLens = (p: string) => (p.includes('## Available lenses') ? '{"lenses":[{"name":"code-reviewer","rationale":"r"}],"shape":{"fileCount":1,"additions":1,"deletions":0,"notableAreas":[]}}' : null)
+const oneLens = (p: string) =>
+  p.includes('## Available lenses')
+    ? '{"lenses":[{"name":"code-reviewer","rationale":"r"}],"shape":{"fileCount":1,"additions":1,"deletions":0,"notableAreas":[]}}'
+    : null
 
 test('an agent that ends with no turn.complete is settled by the tick, and the run moves on', async ($, on) => {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
@@ -208,7 +276,6 @@ test('an agent that ends with no turn.complete is settled by the tick, and the r
   await ui.unmount()
 })
 
-
 // A lens finds two things in a.go and b.go; the grouping keeps them apart.
 async function toChallenging($: Engine, on: On) {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
@@ -218,10 +285,32 @@ async function toChallenging($: Engine, on: On) {
   await $.command.run(REVIEW)
   await clock.settle()
   const lens = w.agent('lens-code-reviewer')
-  await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_findings', agentId: lens, findings: [
-    { path: 'a.go', line: 4, quote: 'return split(s)[:1]', severity: 'critical', title: 'Parser drops tokens', claim: 'Only the first token is kept', failureScenario: 'parse("a b") returns ["a"]', wrongIf: 'one token only' },
-    { path: 'b.go', line: 4, quote: '_ = os.ReadFile(p)', severity: 'important', title: 'Error is swallowed', claim: 'The read error is dropped', failureScenario: 'a missing file loads as empty', wrongIf: 'empty is valid' },
-  ] } as Parameters<typeof $.tool.call>[0])
+  await $.tool.call({
+    tool: 'mcp__pr-review-toolkit__submit_findings',
+    agentId: lens,
+    findings: [
+      {
+        path: 'a.go',
+        line: 4,
+        quote: 'return split(s)[:1]',
+        severity: 'critical',
+        title: 'Parser drops tokens',
+        claim: 'Only the first token is kept',
+        failureScenario: 'parse("a b") returns ["a"]',
+        wrongIf: 'one token only',
+      },
+      {
+        path: 'b.go',
+        line: 4,
+        quote: '_ = os.ReadFile(p)',
+        severity: 'important',
+        title: 'Error is swallowed',
+        claim: 'The read error is dropped',
+        failureScenario: 'a missing file loads as empty',
+        wrongIf: 'empty is valid',
+      },
+    ],
+  } as Parameters<typeof $.tool.call>[0])
   w.ended[lens] = 'completed'
   await $.turn.complete(turnEnd(lens))
   await clock.settle()
@@ -231,10 +320,20 @@ async function toChallenging($: Engine, on: On) {
 test('a failed challenge says why: the reason, the rejected report and the last words', async ($, on) => {
   const { clock, w, ui } = await toChallenging($, on)
   const refuter = w.agent('refuter-1')
-  const rejected = await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_refutation', agentId: refuter, verdicts: [{ id: 'F1', verdict: 'survived' }] } as Parameters<typeof $.tool.call>[0])
+  const rejected = await $.tool.call({
+    tool: 'mcp__pr-review-toolkit__submit_refutation',
+    agentId: refuter,
+    verdicts: [{ id: 'F1', verdict: 'survived' }],
+  } as Parameters<typeof $.tool.call>[0])
   expect(rejected.result).toMatch(/^rejected: /)
   expect(rejected.isEnd).toBeUndefined()
-  await $.agent.report({ agentId: refuter, subagentType: 'pr-review-toolkit:refuter', provider: { plugin: 'pr-review-toolkit', tier: 'user' }, status: 'failed', text: 'I could not read b.go' } as Parameters<typeof $.agent.report>[0])
+  await $.agent.report({
+    agentId: refuter,
+    subagentType: 'pr-review-toolkit:refuter',
+    provider: { plugin: 'pr-review-toolkit', tier: 'user' },
+    status: 'failed',
+    text: 'I could not read b.go',
+  } as Parameters<typeof $.agent.report>[0])
   w.ended[refuter] = 'failed'
   await $.turn.complete(turnEnd(refuter, 'error'))
   await clock.settle()
@@ -261,7 +360,14 @@ test('skip challenges stops the refuter and routes the board unchallenged', asyn
   expect(await ui.find({ type: 'Text', text: 'Error is swallowed' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'Not challenged.' })).toBeDefined()
   // A late deposit from the stopped refuter changes nothing.
-  const late = await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_refutation', agentId: refuter, verdicts: [{ id: 'F1', verdict: 'survived', reasoning: 'r', severity: 'critical', introducedByPr: 'yes' }, { id: 'F2', verdict: 'survived', reasoning: 'r', severity: 'important', introducedByPr: 'yes' }] } as Parameters<typeof $.tool.call>[0])
+  const late = await $.tool.call({
+    tool: 'mcp__pr-review-toolkit__submit_refutation',
+    agentId: refuter,
+    verdicts: [
+      { id: 'F1', verdict: 'survived', reasoning: 'r', severity: 'critical', introducedByPr: 'yes' },
+      { id: 'F2', verdict: 'survived', reasoning: 'r', severity: 'important', introducedByPr: 'yes' },
+    ],
+  } as Parameters<typeof $.tool.call>[0])
   expect(late.result).toMatch(/^rejected: /)
   await ui.unmount()
 })
@@ -279,7 +385,11 @@ test('Challenge on a board item runs a refuter for it and moves the item by its 
   const refuter = w.agent('refuter-2')
   expect(w.spawns.at(-1)!.prompt).toContain('"id":"F2"')
   expect(w.spawns.at(-1)!.prompt).not.toContain('"id":"F1"')
-  const out = await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_refutation', agentId: refuter, verdicts: [{ id: 'F2', verdict: 'survived', reasoning: 'nothing checks the error', severity: 'important', introducedByPr: 'yes' }] } as Parameters<typeof $.tool.call>[0])
+  const out = await $.tool.call({
+    tool: 'mcp__pr-review-toolkit__submit_refutation',
+    agentId: refuter,
+    verdicts: [{ id: 'F2', verdict: 'survived', reasoning: 'nothing checks the error', severity: 'important', introducedByPr: 'yes' }],
+  } as Parameters<typeof $.tool.call>[0])
   expect(out.result).toMatch(/^accepted/)
   w.ended[refuter] = 'completed'
   await $.turn.complete(turnEnd(refuter))
@@ -295,14 +405,29 @@ test('a dismissed finding stays dismissed on the next run; a follow-up with noth
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
   mock.store(on)
   // The grouping matches a candidate to the earlier finding when the prompt carries one.
-  const w = world(on, { model: (p) => {
-    if (p.includes('## Available lenses')) return '{"lenses":[{"name":"code-reviewer","rationale":"r"}],"shape":{"fileCount":1,"additions":1,"deletions":0,"notableAreas":[]}}'
-    if (p.startsWith('Group candidate findings')) return p.includes('"earlierFindings":[{') ? '{"groups":[{"members":["c1"],"priorId":"m1"}],"keepPositives":[]}' : '{"groups":[{"members":["c1"]}],"keepPositives":[]}'
-    return null
-  } })
+  const w = world(on, {
+    model: (p) => {
+      if (p.includes('## Available lenses'))
+        return '{"lenses":[{"name":"code-reviewer","rationale":"r"}],"shape":{"fileCount":1,"additions":1,"deletions":0,"notableAreas":[]}}'
+      if (p.startsWith('Group candidate findings'))
+        return p.includes('"earlierFindings":[{')
+          ? '{"groups":[{"members":["c1"],"priorId":"m1"}],"keepPositives":[]}'
+          : '{"groups":[{"members":["c1"]}],"keepPositives":[]}'
+      return null
+    },
+  })
   await $.session.start(START)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const swallowed = { path: 'b.go', line: 4, quote: '_ = os.ReadFile(p)', severity: 'important', title: 'Error is swallowed', claim: 'The read error is dropped', failureScenario: 'a missing file loads as empty', wrongIf: 'empty is valid' }
+  const swallowed = {
+    path: 'b.go',
+    line: 4,
+    quote: '_ = os.ReadFile(p)',
+    severity: 'important',
+    title: 'Error is swallowed',
+    claim: 'The read error is dropped',
+    failureScenario: 'a missing file loads as empty',
+    wrongIf: 'empty is valid',
+  }
   const review = async () => {
     const lens = w.agent('lens-code-reviewer')
     await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_findings', agentId: lens, findings: [swallowed] } as Parameters<typeof $.tool.call>[0])
@@ -310,7 +435,11 @@ test('a dismissed finding stays dismissed on the next run; a follow-up with noth
     await $.turn.complete(turnEnd(lens))
     await clock.settle()
     const refuter = w.agent('refuter-1')
-    await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_refutation', agentId: refuter, verdicts: [{ id: 'F1', verdict: 'survived', reasoning: 'r', severity: 'important', introducedByPr: 'yes' }] } as Parameters<typeof $.tool.call>[0])
+    await $.tool.call({
+      tool: 'mcp__pr-review-toolkit__submit_refutation',
+      agentId: refuter,
+      verdicts: [{ id: 'F1', verdict: 'survived', reasoning: 'r', severity: 'important', introducedByPr: 'yes' }],
+    } as Parameters<typeof $.tool.call>[0])
     w.ended[refuter] = 'completed'
     await $.turn.complete(turnEnd(refuter))
     await clock.settle()
@@ -341,7 +470,7 @@ test('a dismissed finding stays dismissed on the next run; a follow-up with noth
   await ui.unmount()
 })
 
-test('the board survives the session ending and coming back (--resume), and a moved checkout\'s is read-only', async ($, on) => {
+test("the board survives the session ending and coming back (--resume), and a moved checkout's is read-only", async ($, on) => {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
   const w = world(on, { model: oneLens })
   await $.session.start(START)
@@ -396,14 +525,30 @@ test('reply-on-thread toggles pressed back to back both stick', async ($, on) =>
   const saved = JSON.parse(w.files[file]!)
   const overlap = (commentId: number) => ({ status: 'overlaps', commentId, isResolved: true, threadPath: 'a.go', threadLine: 2 })
   const finding = (id: string, commentId: number) => ({ id, title: id, severity: 'suggestion', claim: id, existingReviewOverlap: overlap(commentId) })
-  const drafts = [{ id: 'F1', kind: 'reply', commentId: 7, body: 'one' }, { id: 'F2', kind: 'reply', commentId: 9, body: 'two' }]
+  const drafts = [
+    { id: 'F1', kind: 'reply', commentId: 7, body: 'one' },
+    { id: 'F2', kind: 'reply', commentId: 9, body: 'two' },
+  ]
   w.files[file] = JSON.stringify({
-    ...saved, stage: 'preview', event: 'COMMENT', selected: ['F1', 'F2'], drafts,
+    ...saved,
+    stage: 'preview',
+    event: 'COMMENT',
+    selected: ['F1', 'F2'],
+    drafts,
     board: { ...saved.board, recommendedToPost: [finding('F1', 7), finding('F2', 9)] },
     plan: {
-      headSha: saved.pr.headSha, mergeBase: saved.mergeBase, replies: [], body: '', bodyCovers: [], moved: [], alreadyPosted: [],
+      headSha: saved.pr.headSha,
+      mergeBase: saved.mergeBase,
+      replies: [],
+      body: '',
+      bodyCovers: [],
+      moved: [],
+      alreadyPosted: [],
       lineComments: drafts.map((d) => ({ id: d.id, covers: [d.id], path: 'a.go', body: d.body, subject: 'file' })),
-      newThreads: [{ id: 'F1', commentId: 7 }, { id: 'F2', commentId: 9 }],
+      newThreads: [
+        { id: 'F1', commentId: 7 },
+        { id: 'F2', commentId: 9 },
+      ],
     },
   })
   await $.session.end({ reason: 'resume', sessionId: 's1', resume: { id: 's1' } })
@@ -447,9 +592,22 @@ test('a post whose state cannot be saved, with a resume pointer left, sends noth
   const saved = JSON.parse(w.files[file]!)
   const item = { id: 'F1', title: 'F1', severity: 'important', claim: 'c', location: { path: 'a.go', line: 4 } }
   w.files[file] = JSON.stringify({
-    ...saved, stage: 'preview', event: 'COMMENT', selected: ['F1'], drafts: [{ id: 'F1', kind: 'line', path: 'a.go', line: 4, body: 'one' }],
+    ...saved,
+    stage: 'preview',
+    event: 'COMMENT',
+    selected: ['F1'],
+    drafts: [{ id: 'F1', kind: 'line', path: 'a.go', line: 4, body: 'one' }],
     board: { ...saved.board, recommendedToPost: [item] },
-    plan: { headSha: saved.pr.headSha, mergeBase: saved.mergeBase, replies: [], body: '', bodyCovers: [], moved: [], alreadyPosted: [], lineComments: [{ id: 'F1', covers: ['F1'], path: 'a.go', line: 4, body: 'one' }] },
+    plan: {
+      headSha: saved.pr.headSha,
+      mergeBase: saved.mergeBase,
+      replies: [],
+      body: '',
+      bodyCovers: [],
+      moved: [],
+      alreadyPosted: [],
+      lineComments: [{ id: 'F1', covers: ['F1'], path: 'a.go', line: 4, body: 'one' }],
+    },
   })
   await $.session.start(START)
   await clock.settle()
@@ -470,16 +628,30 @@ async function toPreview($: Engine, on: On, over: Record<string, unknown> = {}, 
   const file = `/data/review-${pointer.runId}-run.json`
   const saved = JSON.parse(s.w.files[file]!)
   s.w.files[file] = JSON.stringify({
-    ...saved, stage: 'preview', event: 'COMMENT', selected: ['F1'], drafts: [{ id: 'F1', kind: 'line', path: 'a.go', line: 4, body: 'one' }],
+    ...saved,
+    stage: 'preview',
+    event: 'COMMENT',
+    selected: ['F1'],
+    drafts: [{ id: 'F1', kind: 'line', path: 'a.go', line: 4, body: 'one' }],
     board: { ...saved.board, recommendedToPost: [{ id: 'F1', title: 'F1', severity: 'important', claim: 'c', location: { path: 'a.go', line: 4 } }] },
-    plan: { headSha: saved.pr.headSha, mergeBase: saved.mergeBase, replies: [], body: '', bodyCovers: [], moved: [], alreadyPosted: [], lineComments: [{ id: 'F1', covers: ['F1'], path: 'a.go', line: 4, body: 'one' }] },
+    plan: {
+      headSha: saved.pr.headSha,
+      mergeBase: saved.mergeBase,
+      replies: [],
+      body: '',
+      bodyCovers: [],
+      moved: [],
+      alreadyPosted: [],
+      lineComments: [{ id: 'F1', covers: ['F1'], path: 'a.go', line: 4, body: 'one' }],
+    },
     ...over,
   })
   await $.session.start(START)
   await s.clock.settle()
   return s
 }
-const update = async ($: Engine, input: Record<string, unknown>) => String((await $.tool.call({ tool: 'mcp__pr-review-toolkit__update_review', ...input } as unknown as Parameters<typeof $.tool.call>[0])).result)
+const update = async ($: Engine, input: Record<string, unknown>) =>
+  String((await $.tool.call({ tool: 'mcp__pr-review-toolkit__update_review', ...input } as unknown as Parameters<typeof $.tool.call>[0])).result)
 
 test('chat sets the review body in the preview, and Post sends it', async ($, on) => {
   const { w, ui } = await toPreview($, on)
@@ -523,7 +695,7 @@ test('a head that moved while the session was away is noticed as the board comes
   await ui.unmount()
 })
 
-test('the repository\'s REVIEW.md reaches code-reviewer only', async ($, on) => {
+test("the repository's REVIEW.md reaches code-reviewer only", async ($, on) => {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
   const w = world(on, { reviewMd: 'Flag every new global.' })
   await $.session.start(START)
@@ -544,7 +716,9 @@ test('the body input saves and clears the review body', async ($, on) => {
 
 test('body text whose plan is still being rebuilt when Post is pressed is not kept, and says so', async ($, on) => {
   let release = () => {}
-  const held = new Promise<void>((resolve) => { release = resolve })
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
   const holdDiff: { current?: Promise<unknown> } = {}
   const { w, ui, clock } = await toPreview($, on, {}, { holdDiff })
   holdDiff.current = held
@@ -618,11 +792,12 @@ test('/clear drops the session-keyed pointer, so nothing comes back after it', a
   expect(w.files['/data/resume-s1.json']).toBeUndefined()
 })
 
-test('the internal tools and agent types are hidden from the main conversation only; the advisor from the review\'s agents', async ($, on) => {
+test("the internal tools and agent types are hidden from the main conversation only; the advisor from the review's agents", async ($, on) => {
   on('tool.offer', async () => ({ isOffered: true }))
   on('agent.offer', async () => ({ isOffered: true }))
   const provider = { plugin: 'pr-review-toolkit', tier: 'user' as const }
-  const offer = (tool: string, over: Record<string, string> = {}) => $.tool.offer({ tool, provider, for: 'list', ...over } as Parameters<Engine['tool']['offer']>[0])
+  const offer = (tool: string, over: Record<string, string> = {}) =>
+    $.tool.offer({ tool, provider, for: 'list', ...over } as Parameters<Engine['tool']['offer']>[0])
   expect((await offer('mcp__pr-review-toolkit__git')).isOffered).toBe(false)
   expect((await offer('mcp__pr-review-toolkit__submit_findings')).isOffered).toBe(false)
   expect((await offer('mcp__pr-review-toolkit__git', { agentId: 'ag1', subagentType: 'pr-review-toolkit:lens-code-reviewer' })).isOffered).toBe(true)

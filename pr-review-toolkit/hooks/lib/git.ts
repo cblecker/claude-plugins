@@ -13,7 +13,10 @@ export type PinnedRange = {
 // nor the value of `-c <key=value>`.
 function subcommand(args: string[]): string {
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '-c') { i++; continue }
+    if (args[i] === '-c') {
+      i++
+      continue
+    }
     if (!args[i]!.startsWith('-')) return args[i]!
   }
   return args[0] || ''
@@ -36,7 +39,9 @@ export async function readEnvironment(io: Io): Promise<Environment> {
   const origin = stripOriginCredentials((await git(io, ['remote', 'get-url', 'origin'])).trim())
   let mergeConfig = ''
   // `git config --get-regexp` exits 1 when no branch has a merge key.
-  try { mergeConfig = await git(io, ['config', '--get-regexp', '^branch\\..*\\.merge$']) } catch {}
+  try {
+    mergeConfig = await git(io, ['config', '--get-regexp', '^branch\\..*\\.merge$'])
+  } catch {}
   const dirty = (await git(io, ['status', '--porcelain'])).trimEnd()
   return { head, root, branch, origin, mergeConfig, dirty }
 }

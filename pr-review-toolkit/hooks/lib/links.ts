@@ -10,8 +10,7 @@ const NAME = /^[A-Za-z0-9._-]+$/
 const FULL_SHA = /^[0-9a-f]{40}$/
 const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0
 
-const repoUrl = (pr: PrCoords): string | undefined =>
-  NAME.test(pr.owner) && NAME.test(pr.repo) ? `https://github.com/${pr.owner}/${pr.repo}` : undefined
+const repoUrl = (pr: PrCoords): string | undefined => (NAME.test(pr.owner) && NAME.test(pr.repo) ? `https://github.com/${pr.owner}/${pr.repo}` : undefined)
 
 export function prUrl(pr: PrCoords): string | undefined {
   const repo = repoUrl(pr)
@@ -29,7 +28,11 @@ export function blobUrl(pr: PrCoords & Pick<PrMeta, 'headSha'>, path: string, li
   const segments = path.split('/')
   if (!repo || !FULL_SHA.test(pr.headSha) || path === 'PR' || segments.some((s) => s === '' || s === '.' || s === '..')) return undefined
   let encoded: string
-  try { encoded = segments.map(encodeURIComponent).join('/') } catch { return undefined }
+  try {
+    encoded = segments.map(encodeURIComponent).join('/')
+  } catch {
+    return undefined
+  }
   const url = `${repo}/blob/${pr.headSha}/${encoded}?plain=1${isCount(line) ? `#L${line}` : ''}`
   return url.length <= HREF_MAX ? url : undefined
 }
