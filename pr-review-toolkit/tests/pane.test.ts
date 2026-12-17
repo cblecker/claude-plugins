@@ -1,8 +1,32 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import {
-  applyKey, approvalCaveat, approveWithoutComments, askPrompt, backToBoard, backToPreview, demoteItem, drawView, findNode, promoteItem,
-  rewordPrompt, setEvent, startDrafting, setBodyNote, startReword, needsPlan, storeRebuiltPlan, suggestedEvent, tally, textChunks, toggleReplyOnThread, toggleSelect, tooPickyRun, view, viewKeys, viewText,
+  applyKey,
+  approvalCaveat,
+  approveWithoutComments,
+  askPrompt,
+  backToBoard,
+  backToPreview,
+  demoteItem,
+  drawView,
+  findNode,
+  promoteItem,
+  rewordPrompt,
+  setEvent,
+  startDrafting,
+  setBodyNote,
+  startReword,
+  needsPlan,
+  storeRebuiltPlan,
+  suggestedEvent,
+  tally,
+  textChunks,
+  toggleReplyOnThread,
+  toggleSelect,
+  tooPickyRun,
+  view,
+  viewKeys,
+  viewText,
 } from '../hooks/lib/pane'
 import type { Span, ViewNode } from '../hooks/lib/pane'
 import { buildBoard } from '../hooks/lib/board'
@@ -24,16 +48,36 @@ function base(over: Partial<RunState> = {}): RunState {
 const T1: Thread = { id: 'T1', commentId: 7, path: 'a.go', line: 3, author: 'me', body: 'please fix', isResolved: false, replies: [] }
 const T2: Thread = { id: 'T2', commentId: 9, path: 'c.go', line: 1, author: 'alice', body: 'nit', isResolved: true, replies: [] }
 const followUp = (over: Partial<FollowUpBoard> = {}): FollowUpBoard => ({
-  reviewedCommit: OLD, reviewedAt: '2026-09-30T10:00:00Z', reviewState: 'CHANGES_REQUESTED', threadCount: 1, deltaAvailable: true, commitsSince: 2, verifierFailed: false,
+  reviewedCommit: OLD,
+  reviewedAt: '2026-09-30T10:00:00Z',
+  reviewState: 'CHANGES_REQUESTED',
+  threadCount: 1,
+  deltaAvailable: true,
+  commitsSince: 2,
+  verifierFailed: false,
   items: [
-    { id: 'P1', threadId: 'T1', commentId: 7, path: 'a.go', line: 3, isResolved: false, isOutdated: true, ask: 'fix the parser', status: 'partial', evidence: 'half done', fixedIn: 'def4567' },
+    {
+      id: 'P1',
+      threadId: 'T1',
+      commentId: 7,
+      path: 'a.go',
+      line: 3,
+      isResolved: false,
+      isOutdated: true,
+      ask: 'fix the parser',
+      status: 'partial',
+      evidence: 'half done',
+      fixedIn: 'def4567',
+    },
     { id: 'P2', ask: 'add tests', status: 'unverifiable', evidence: 'no tests found' },
   ],
   ...over,
 })
 
-const anchored = (id: string, title: string, severity: Severity, path: string, line: number) =>
-  ({ ...candidate(id, 'code-reviewer', finding(title, severity, path, line, { suggestedFix: 'fix ' + title })), check: { quote: 'ok' as const, inDiff: true } })
+const anchored = (id: string, title: string, severity: Severity, path: string, line: number) => ({
+  ...candidate(id, 'code-reviewer', finding(title, severity, path, line, { suggestedFix: 'fix ' + title })),
+  check: { quote: 'ok' as const, inDiff: true },
+})
 const survived: Refutation = { verdict: 'survived', reasoning: 'The scenario is reachable from parse().', severity: 'critical', introducedByPr: 'yes' }
 
 // F1 critical (overlaps the reviewer's thread T1 → follows up P1), F2 important: Recommended.
@@ -41,7 +85,8 @@ const survived: Refutation = { verdict: 'survived', reasoning: 'The scenario is 
 function board(over: { followUp?: FollowUpBoard | null; failedReviewers?: string[]; threadCollectionFailed?: boolean } = {}): Board {
   const fu = over.followUp === undefined ? followUp() : over.followUp
   const run = runOf({
-    threads: [T1, T2], threadCollectionFailed: !!over.threadCollectionFailed,
+    threads: [T1, T2],
+    threadCollectionFailed: !!over.threadCollectionFailed,
     candidates: {
       c1: anchored('c1', 'Parser drops the last token', 'critical', 'a.go', 3),
       c2: anchored('c2', 'Error is swallowed', 'important', 'b.go', 5),
@@ -54,40 +99,61 @@ function board(over: { followUp?: FollowUpBoard | null; failedReviewers?: string
       { id: 'F2', members: ['c2'], challenge: 'done', refutation: { ...survived, severity: 'important' } },
       { id: 'F3', members: ['c3'], challenge: 'none' },
       { id: 'F4', members: ['c4'], challenge: 'none', overlap: { status: 'already_covered', threadId: 'T2' } },
-      { id: 'F5', members: ['c5'], challenge: 'done', refutation: { verdict: 'refuted', reasoning: 'cached', severity: 'important', introducedByPr: 'yes', counterQuote: { path: 'd.go', line: 1, quote: 'cache()' }, counterCheck: 'ok' } },
+      {
+        id: 'F5',
+        members: ['c5'],
+        challenge: 'done',
+        refutation: {
+          verdict: 'refuted',
+          reasoning: 'cached',
+          severity: 'important',
+          introducedByPr: 'yes',
+          counterQuote: { path: 'd.go', line: 1, quote: 'cache()' },
+          counterCheck: 'ok',
+        },
+      },
     ],
   })
   const b = buildBoard(run, ['Good tests'])
   if (fu) b.recommendedToPost[0]!.followUpItemId = 'P1'
   const warnings = [
-    ...(over.failedReviewers ?? []).map((l) => `${l} did not complete, so the board is missing that coverage and the review is narrower than the reviewer list suggests.`),
+    ...(over.failedReviewers ?? []).map(
+      (l) => `${l} did not complete, so the board is missing that coverage and the review is narrower than the reviewer list suggests.`,
+    ),
     ...(fu?.verifierFailed ? ['The follow-up verifier did not complete, so every thread is unverifiable and review-summary asks were not checked.'] : []),
   ]
   return { ...b, followUp: fu, reviewMeta: { ...b.reviewMeta, failedReviewers: over.failedReviewers ?? [], warnings } }
 }
 
-const onBoard = (over: Partial<RunState> = {}): RunState =>
-  base({ stage: 'board', board: board(), selected: ['F1', 'F2'], ...over })
+const onBoard = (over: Partial<RunState> = {}): RunState => base({ stage: 'board', board: board(), selected: ['F1', 'F2'], ...over })
 
 // A preview: a line comment for F2, a reply for P1 (covering F1 too), and a body draft for P2.
 function plan(over: Partial<PostingPlan> = {}): PostingPlan {
   return {
-    headSha: HEAD, mergeBase: MB,
+    headSha: HEAD,
+    mergeBase: MB,
     replies: [{ id: 'P1', covers: ['P1', 'F1'], commentId: 7, body: 'Still open: the last token.', threadPath: 'a.go', threadLine: 3, isResolved: false }],
     lineComments: [{ id: 'F2', covers: ['F2'], path: 'b.go', line: 5, body: 'This swallows the error.' }],
-    body: 'Please add tests.', bodyCovers: ['P2'], moved: [], alreadyPosted: [],
+    body: 'Please add tests.',
+    bodyCovers: ['P2'],
+    moved: [],
+    alreadyPosted: [],
     ...over,
   }
 }
-const onPreview = (over: Partial<RunState> = {}): RunState => onBoard({
-  stage: 'preview', selected: ['F1', 'F2', 'P1', 'P2'], event: 'COMMENT', plan: plan(),
-  drafts: [
-    { id: 'P1', kind: 'reply', commentId: 7, body: 'Still open: the last token.', alsoCovers: ['F1'] },
-    { id: 'F2', kind: 'line', path: 'b.go', line: 5, body: 'This swallows the error.' },
-    { id: 'P2', kind: 'body', body: 'Please add tests.' },
-  ],
-  ...over,
-})
+const onPreview = (over: Partial<RunState> = {}): RunState =>
+  onBoard({
+    stage: 'preview',
+    selected: ['F1', 'F2', 'P1', 'P2'],
+    event: 'COMMENT',
+    plan: plan(),
+    drafts: [
+      { id: 'P1', kind: 'reply', commentId: 7, body: 'Still open: the last token.', alsoCovers: ['F1'] },
+      { id: 'F2', kind: 'line', path: 'b.go', line: 5, body: 'This swallows the error.' },
+      { id: 'P2', kind: 'body', body: 'Please add tests.' },
+    ],
+    ...over,
+  })
 
 const textOf = (run: RunState | null, opts = {}): string => viewText(view(run, opts))
 const keysOf = (run: RunState | null): string[] => viewKeys(view(run))
@@ -103,12 +169,13 @@ test('no run: the pane says no review is in progress', () => {
 
 const usage = (input: number, usd: number) => ({ input, output: 10, cacheRead: 0, cacheWrite: 0, usd })
 
-test('live view: what each working stage is doing, the agents with their state and tokens, and the run\'s totals', () => {
+test("live view: what each working stage is doing, the agents with their state and tokens, and the run's totals", () => {
   expect(textOf(base({ stage: 'preparing' }))).toContain('Preparing the review…')
   expect(textOf(base({ stage: 'selecting' }))).toContain('Choosing lenses…')
   expect(textOf(base({ stage: 'grouping' }))).toContain('Grouping the findings…')
   const run = base({
-    warnings: ['Review threads may be incomplete.'], startedAt: 1000,
+    warnings: ['Review threads may be incomplete.'],
+    startedAt: 1000,
     slots: {
       'lens:code-reviewer': { role: 'finder', lens: 'code-reviewer', status: 'running', deposited: false, agentId: 'ag1', tokens: 12345 },
       'lens:pr-test-analyzer': { role: 'finder', lens: 'pr-test-analyzer', status: 'done', deposited: true, agentId: 'ag2', usage: usage(2000, 0.25) },
@@ -130,18 +197,30 @@ test('live view: what each working stage is doing, the agents with their state a
   expect(textOf({ ...run, lensSource: 'all-lenses-fallback' })).toContain('⚠ The lens selector returned invalid output, so every lens runs.')
 })
 
-test('live view: candidates appear as deposits land, then each finding\'s challenge state', () => {
+test("live view: candidates appear as deposits land, then each finding's challenge state", () => {
   const candidates = {
-    c1: { ...candidate('c1', 'code-reviewer', finding('Parser drops tokens', 'critical', 'a.go', 3)), check: { quote: 'moved' as const, movedFrom: 9, inDiff: true } },
-    c2: { ...candidate('c2', 'pr-test-analyzer', finding('No test for empty input', 'important', 'b.go', 7)), check: { quote: 'missing' as const, inDiff: null } },
+    c1: {
+      ...candidate('c1', 'code-reviewer', finding('Parser drops tokens', 'critical', 'a.go', 3)),
+      check: { quote: 'moved' as const, movedFrom: 9, inDiff: true },
+    },
+    c2: {
+      ...candidate('c2', 'pr-test-analyzer', finding('No test for empty input', 'important', 'b.go', 7)),
+      check: { quote: 'missing' as const, inDiff: null },
+    },
   }
   const finding_ = textOf(base({ candidates }))
   expect(finding_).toContain('c1 CRITICAL a.go:3 Parser drops tokens — code-reviewer (line corrected)')
   expect(finding_).toContain('c2 IMPORTANT b.go:7 No test for empty input — pr-test-analyzer (quote not found)')
-  const challenging = textOf(base({ stage: 'challenging', candidates, groups: [
-    { id: 'F1', members: ['c1'], challenge: 'running' },
-    { id: 'F2', members: ['c2'], challenge: 'none' },
-  ] }))
+  const challenging = textOf(
+    base({
+      stage: 'challenging',
+      candidates,
+      groups: [
+        { id: 'F1', members: ['c1'], challenge: 'running' },
+        { id: 'F2', members: ['c2'], challenge: 'none' },
+      ],
+    }),
+  )
   expect(challenging).toContain('Challenging the findings… 0 of 1')
   expect(challenging).toContain('F1 Parser drops tokens — being challenged…')
   expect(challenging).toContain('F2 No test for empty input — not challenged')
@@ -166,7 +245,9 @@ test('board view: heading, counts and warnings, sections with counts, then what 
   expect(t).toContain('⚠ This PR has merge conflicts with main.')
   // The findings come before the run's shape, lenses and merge notes.
   expect(t.indexOf('⚠ This PR has merge conflicts')).toBeLessThan(t.indexOf('Recommended to post'))
-  expect(t).toMatch(/• Good tests\nAbout this run ─+\nShape: 2 files, \+10\/−3, small\. Notable: parser\.\nLenses: code-reviewer, pr-test-analyzer\.\nmain has moved 2 commits since this PR forked\.$/)
+  expect(t).toMatch(
+    /• Good tests\nAbout this run ─+\nShape: 2 files, \+10\/−3, small\. Notable: parser\.\nLenses: code-reviewer, pr-test-analyzer\.\nmain has moved 2 commits since this PR forked\.$/,
+  )
   expect(t).toMatch(/^Recommended to post \(2\) ─+$/m)
   expect(t).toMatch(/^Other findings \(1\) ─+$/m)
   expect(t).toMatch(/^Not posting \(2\) ─+$/m)
@@ -183,7 +264,9 @@ test('board view: a finding shows its severity, place, title and claim; opened, 
   expect(label(findNode(v, 'sel-F2'))).toBe('[x]')
   expect(label(findNode(v, 'more-F1'))).toBe('▸ F1')
   expect(keysOf(run)).toEqual(expect.arrayContaining(['sel-F1', 'more-F1', 'sel-F2', 'more-F2', 'draft', 'too-picky', 'approve']))
-  expect(t).toContain('CRITICAL\na.go:3\nParser drops the last token\nclaim Parser drops the last token\n↳ follows up P1 (your thread, unresolved) → posts as a reply\n✓ survived a challenge · code-reviewer')
+  expect(t).toContain(
+    'CRITICAL\na.go:3\nParser drops the last token\nclaim Parser drops the last token\n↳ follows up P1 (your thread, unresolved) → posts as a reply\n✓ survived a challenge · code-reviewer',
+  )
   expect(spansOf(v)).toContainEqual({ text: 'CRITICAL', color: 'error', bold: true })
   // Closed: no details, and only the selection box and the toggle to Tab through.
   expect(t).not.toContain('**Claim:**')
@@ -227,7 +310,9 @@ test('board view: other findings and not posting say what they are and why they 
 test('an unanchored finding whose challenge failed shows both, with the reason', () => {
   const run = runOf({
     stage: 'board',
-    candidates: { c1: { ...candidate('c1', 'code-reviewer', finding('Parser drops tokens', 'critical', 'a.go', 3)), check: { quote: 'missing' as const, inDiff: null } } },
+    candidates: {
+      c1: { ...candidate('c1', 'code-reviewer', finding('Parser drops tokens', 'critical', 'a.go', 3)), check: { quote: 'missing' as const, inDiff: null } },
+    },
     groups: [{ id: 'F1', members: ['c1'], challenge: 'failed' }],
     slots: { 'refuter:1': { role: 'refuter', groupIds: ['F1'], status: 'failed', deposited: false, reason: 'timed out after 15 minutes' } },
   })
@@ -276,10 +361,14 @@ test('board view: follow-up items with their verdict, thread state, and selectio
   expect(spans).toContainEqual({ text: 'a.go:3', href: 'https://github.com/o/r/pull/1#discussion_r7' })
   expect(spans).toContainEqual({ text: 'def4567', dimColor: true, href: 'https://github.com/o/r/commit/def4567' })
   expect(spans).toContainEqual({ text: 'c.go:1', dimColor: true, href: 'https://github.com/o/r/pull/1#discussion_r9' })
-  const fu = followUp({ reviewedCommit: '', threadCount: 3, items: [
-    { id: 'P1', threadId: 'T1', ask: 'a', status: 'addressed', evidence: 'e' },
-    { id: 'P2', threadId: 'T2', ask: 'b', status: 'not_addressed', evidence: 'e' },
-  ] })
+  const fu = followUp({
+    reviewedCommit: '',
+    threadCount: 3,
+    items: [
+      { id: 'P1', threadId: 'T1', ask: 'a', status: 'addressed', evidence: 'e' },
+      { id: 'P2', threadId: 'T2', ask: 'b', status: 'not_addressed', evidence: 'e' },
+    ],
+  })
   const t2 = textOf(onBoard({ board: board({ followUp: fu }) }))
   expect(t2).toContain('Follow-up review — you opened 3 threads; no reviewed commit is known.')
   expect(t2).toContain('✓ addressed\nthread\na\n→ e')
@@ -287,7 +376,7 @@ test('board view: follow-up items with their verdict, thread state, and selectio
 })
 
 test('board view: failed lenses and a failed verifier show as warnings', () => {
-  const t = textOf(onBoard({ board: board({ failedReviewers: ['pr-test-analyzer'], followUp: followUp({ verifierFailed: true }) })}))
+  const t = textOf(onBoard({ board: board({ failedReviewers: ['pr-test-analyzer'], followUp: followUp({ verifierFailed: true }) }) }))
   expect(t).toContain('⚠ pr-test-analyzer did not complete')
   expect(t).toContain('⚠ The follow-up verifier did not complete')
 })
@@ -298,8 +387,9 @@ test('board view: approving would approve unverified requests', () => {
   expect(textOf(run)).toContain('⚠ Approving would approve unverified requests: P1 (partial), P2 (unverifiable).')
   const allAddressed = followUp({ items: [{ id: 'P1', threadId: 'T1', ask: 'a', status: 'addressed', evidence: 'e' }] })
   expect(approvalCaveat(onBoard({ board: board({ followUp: allAddressed }) }))).toBe(null)
-  expect(approvalCaveat(onBoard({ board: board({ followUp: null, threadCollectionFailed: true }) })))
-    .toBe('Approving would approve unverified requests: review threads could not be read.')
+  expect(approvalCaveat(onBoard({ board: board({ followUp: null, threadCollectionFailed: true }) }))).toBe(
+    'Approving would approve unverified requests: review threads could not be read.',
+  )
   expect(approvalCaveat(onBoard({ board: board({ followUp: null }) }))).toBe(null)
 })
 
@@ -313,7 +403,10 @@ test('board view: nothing selected offers no draft button; a posted item shows a
 })
 
 test('board view: section rules follow the pane width', () => {
-  const ruleOf = (columns: number) => textOf(onBoard(), { columns }).split('\n').find((l) => l.startsWith('Recommended to post'))!
+  const ruleOf = (columns: number) =>
+    textOf(onBoard(), { columns })
+      .split('\n')
+      .find((l) => l.startsWith('Recommended to post'))!
   expect(ruleOf(40).length).toBe(40)
   expect(ruleOf(90).length).toBe(90)
   expect(ruleOf(300).length).toBe(100)
@@ -328,7 +421,10 @@ test('item text from the PR cannot carry control characters into the drawing', (
   // Every control character but tab and newline is gone, and Markdown stays under its 10000 limit.
   expect(viewText(v)).not.toMatch(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/)
   const sizes: number[] = []
-  const walk = (n: ViewNode) => { if (n.type === 'Box') n.children.forEach(walk); else if (n.type === 'Markdown') sizes.push(n.props.text.length) }
+  const walk = (n: ViewNode) => {
+    if (n.type === 'Box') n.children.forEach(walk)
+    else if (n.type === 'Markdown') sizes.push(n.props.text.length)
+  }
   walk(v)
   expect(Math.max(...sizes)).toBeLessThan(10000)
   expect(viewText(v)).toContain('cut here; ask Claude about this item for the rest')
@@ -410,7 +506,11 @@ test('preview view: a review event is required for line and body content', () =>
 })
 
 test('preview view: replies alone submit no review event', () => {
-  const run = onPreview({ plan: plan({ lineComments: [], body: '', bodyCovers: [] }), drafts: [{ id: 'P1', kind: 'reply', commentId: 7, body: 'b', alsoCovers: ['F1'] }], selected: ['F1', 'P1'] })
+  const run = onPreview({
+    plan: plan({ lineComments: [], body: '', bodyCovers: [] }),
+    drafts: [{ id: 'P1', kind: 'reply', commentId: 7, body: 'b', alsoCovers: ['F1'] }],
+    selected: ['F1', 'P1'],
+  })
   expect(tally(run)).toBe('0 line comments · 1 thread reply · review body: no · event: No review event')
   expect(keysOf(run)).toContain('post')
 })
@@ -423,18 +523,28 @@ test('preview view: resolved and unknown thread state on replies', () => {
   expect(keysOf(resolved)).toContain('onthread-P1')
   expect(keysOf(onPreview({ ...resolved, posted: ['P1', 'F1'] }))).not.toContain('onthread-P1')
   const { isResolved: _r, ...unknown } = plan().replies[0]!
-  expect(textOf(onPreview({ plan: plan({ replies: [unknown] }) }))).toContain('(thread resolution state unknown — a resolved thread keeps this reply collapsed)')
+  expect(textOf(onPreview({ plan: plan({ replies: [unknown] }) }))).toContain(
+    '(thread resolution state unknown — a resolved thread keeps this reply collapsed)',
+  )
   expect(textOf(onPreview())).not.toMatch(/resolution state unknown|Target thread is resolved/)
 })
 
-test('preview view: a resolved thread\'s reply posted as a new comment says so and can go back on the thread', () => {
-  const run = onPreview({ plan: plan({ replies: [], newThreads: [{ id: 'F2', commentId: 9 }, { id: 'P2', commentId: 11 }] }) })
+test("preview view: a resolved thread's reply posted as a new comment says so and can go back on the thread", () => {
+  const run = onPreview({
+    plan: plan({
+      replies: [],
+      newThreads: [
+        { id: 'F2', commentId: 9 },
+        { id: 'P2', commentId: 11 },
+      ],
+    }),
+  })
   expect(textOf(run)).toContain('F2: Its thread is resolved, so this posts as a new comment linking it.')
   expect(textOf(run)).toContain('P2: Its thread is resolved, so this posts as a new comment linking it.')
   expect(keysOf(run)).toEqual(expect.arrayContaining(['onthread-F2', 'onthread-P2']))
 })
 
-test('toggleReplyOnThread flips a resolved thread\'s reply between a new comment and a thread reply', () => {
+test("toggleReplyOnThread flips a resolved thread's reply between a new comment and a thread reply", () => {
   const converted = onPreview({ plan: plan({ newThreads: [{ id: 'F2', commentId: 9 }] }) })
   const on = toggleReplyOnThread(converted, 'F2')
   expect(on?.replyOnThread).toEqual(['F2'])
@@ -457,13 +567,22 @@ test('storeRebuiltPlan keeps a rebuilt plan only while the run the edit read sta
   expect(needsPlan(before, toggled)).toBe(true)
   expect(storeRebuiltPlan(before, before, toggled, rebuilt)).toMatchObject({ replyOnThread: ['F2'], plan: rebuilt })
   // A partial post, new drafts, a stage change, or another edit since: refused.
-  for (const current of [{ ...before, posted: ['P1', 'F1'] }, { ...before, drafts: [] }, { ...before, stage: 'posting' as const }, { ...before, bodyNote: '/hold' }, { ...before, replyOnThread: ['P1'] }]) {
+  for (const current of [
+    { ...before, posted: ['P1', 'F1'] },
+    { ...before, drafts: [] },
+    { ...before, stage: 'posting' as const },
+    { ...before, bodyNote: '/hold' },
+    { ...before, replyOnThread: ['P1'] },
+  ]) {
     expect(storeRebuiltPlan(current, before, toggled, rebuilt)).toBe(null)
   }
 })
 
 test('preview view: the review body input holds the note, on an approval too', () => {
-  const input = (run: RunState) => { const n = findNode(view(run), 'review-body'); return n?.type === 'Input' ? n.props : undefined }
+  const input = (run: RunState) => {
+    const n = findNode(view(run), 'review-body')
+    return n?.type === 'Input' ? n.props : undefined
+  }
   expect(input(onPreview())).toMatchObject({ rows: 3 })
   expect(input(onPreview())!.value).toBeUndefined()
   const approval = approveWithoutComments(onBoard({ bodyNote: '/hold' }))!
@@ -509,7 +628,12 @@ test('preview view: an item on a thread with no reply target is tagged', () => {
   const b = board({ followUp: null })
   const f1 = b.recommendedToPost[0]!
   b.recommendedToPost[0] = { ...f1, existingReviewOverlap: { ...f1.existingReviewOverlap!, commentId: undefined } }
-  const run = onPreview({ board: b, selected: ['F1'], plan: plan({ replies: [], lineComments: [], body: '`a.go:3` thread: still broken', bodyCovers: ['F1'] }), drafts: [{ id: 'F1', kind: 'body', body: 'x' }] })
+  const run = onPreview({
+    board: b,
+    selected: ['F1'],
+    plan: plan({ replies: [], lineComments: [], body: '`a.go:3` thread: still broken', bodyCovers: ['F1'] }),
+    drafts: [{ id: 'F1', kind: 'body', body: 'x' }],
+  })
   expect(textOf(run)).toContain('⚠ F1 has no reply target: it posts as a new comment, not on its existing thread.')
   expect(textOf(onBoard({ board: b }))).toContain('→ no reply target')
 })
@@ -519,7 +643,11 @@ test('preview view: moved line drafts, already-posted entries and the last post 
     error: 'Posting stopped: the reply for P1, F1 on the thread on a.go:3 failed: 422 Validation Failed. Nothing was posted. No review was submitted.',
     plan: plan({
       lineComments: [...plan().lineComments, { id: 'F7', covers: ['F7'], path: 'g.go', line: 40, body: '`g.go:40`: far', subject: 'file' }],
-      moved: [{ id: 'F2', path: 'b.go', line: 99, reason: 'outside-diff' }, { id: 'F6', path: 'e.go', line: 1, reason: 'diff-unavailable' }, { id: 'F7', path: 'g.go', line: 40, reason: 'outside-diff', to: 'file' }],
+      moved: [
+        { id: 'F2', path: 'b.go', line: 99, reason: 'outside-diff' },
+        { id: 'F6', path: 'e.go', line: 1, reason: 'diff-unavailable' },
+        { id: 'F7', path: 'g.go', line: 40, reason: 'outside-diff', to: 'file' },
+      ],
       alreadyPosted: ['P3'],
     }),
   })
@@ -542,8 +670,9 @@ test('posting, done and failed views', () => {
   expect(done).toContain('Posted to o/r#1.')
   expect(done).toContain('Posted items: P1, F1, F2, P2.')
   expect(done).toContain('Review event: Comment.')
-  expect(textOf(onPreview({ stage: 'done', error: 'Posting stopped: GitHub did not confirm the review submission (502); check the PR.' })))
-    .toContain('⚠ Posting stopped: GitHub did not confirm the review submission (502); check the PR.')
+  expect(textOf(onPreview({ stage: 'done', error: 'Posting stopped: GitHub did not confirm the review submission (502); check the PR.' }))).toContain(
+    '⚠ Posting stopped: GitHub did not confirm the review submission (502); check the PR.',
+  )
   const failed = textOf(base({ stage: 'failed', error: 'Grouping failed' }))
   expect(failed).toContain('⚠ Review failed: Grouping failed')
   expect(failed).toContain('Try again')
@@ -622,7 +751,11 @@ test('nothing that posts or approves is one key away', () => {
 test('the board and the preview scroll their content under fixed actions', () => {
   const scrolled = (v: ViewNode): ViewNode[] => {
     const out: ViewNode[] = []
-    const walk = (n: ViewNode) => { if (n.type !== 'Box') return; if (n.props.overflowY === 'scroll') out.push(n); n.children.forEach(walk) }
+    const walk = (n: ViewNode) => {
+      if (n.type !== 'Box') return
+      if (n.props.overflowY === 'scroll') out.push(n)
+      n.children.forEach(walk)
+    }
     walk(v)
     return out
   }
@@ -666,7 +799,10 @@ test('the preview draws exactly what posts, for text with bidi and control chara
   expect(plan.moved).toEqual([{ id: 'F1', path: 'a.go', line: 99, reason: 'outside-diff' }])
   expect(plan.body).toBe(`\`a.go:99\`: ${CLEAN('moved')}\n\n${CLEAN('body')}`)
   const drawn: string[] = []
-  const walk = (n: ViewNode) => { if (n.type === 'Box') n.children.forEach(walk); else if (n.type === 'Text') drawn.push(n.text) }
+  const walk = (n: ViewNode) => {
+    if (n.type === 'Box') n.children.forEach(walk)
+    else if (n.type === 'Text') drawn.push(n.text)
+  }
   walk(view(run))
   expect(drawn).toContain(plan.replies[0]!.body)
   expect(drawn).toContain(plan.lineComments[0]!.body)
@@ -678,10 +814,16 @@ test('the preview draws exactly what posts, for text with bidi and control chara
 test('long text: one-liners are bounded, exact text is split into whole chunks', () => {
   const b = board()
   b.recommendedToPost[0] = { ...b.recommendedToPost[0]!, title: 't'.repeat(20000) }
-  const titleLine = textOf(onBoard({ board: b })).split('\n').find((l) => l.startsWith('ttt'))!
+  const titleLine = textOf(onBoard({ board: b }))
+    .split('\n')
+    .find((l) => l.startsWith('ttt'))!
   expect(titleLine.length).toBeLessThan(2100)
   expect(titleLine.endsWith('…')).toBe(true)
-  expect(textOf(onPreview({ error: 'e'.repeat(50000) })).split('\n').find((l) => l.startsWith('⚠ e'))!.length).toBeLessThanOrEqual(2002)
+  expect(
+    textOf(onPreview({ error: 'e'.repeat(50000) }))
+      .split('\n')
+      .find((l) => l.startsWith('⚠ e'))!.length,
+  ).toBeLessThanOrEqual(2002)
   const text = 'a'.repeat(9999) + '😀' + 'b'.repeat(25000)
   const chunks = textChunks(text)
   expect(chunks.join('')).toBe(text)
@@ -691,17 +833,24 @@ test('long text: one-liners are bounded, exact text is split into whole chunks',
   expect(textChunks('short')).toEqual(['short'])
 })
 
-test('item details are a keyed Markdown, so their links are the pane\'s to handle', () => {
+test("item details are a keyed Markdown, so their links are the pane's to handle", () => {
   const node = findNode({ type: 'Box', props: { flexDirection: 'column' }, children: [] }, 'x')
   expect(node).toBeUndefined()
   const md: string[] = []
-  const walk = (n: ViewNode) => { if (n.type === 'Box') n.children.forEach(walk); else if (n.type === 'Markdown') md.push(n.props.key ?? '') }
+  const walk = (n: ViewNode) => {
+    if (n.type === 'Box') n.children.forEach(walk)
+    else if (n.type === 'Markdown') md.push(n.props.key ?? '')
+  }
   walk(view(onBoard({ toggled: ['F1', 'F2'] })))
   expect(md).toEqual(['details-F1', 'details-F2'])
 })
 
 test('preview view: replies alone post with a note that no review event is submitted', () => {
-  const repliesOnly = { plan: plan({ lineComments: [], body: '', bodyCovers: [] }), drafts: [{ id: 'P1', kind: 'reply' as const, commentId: 7, body: 'b', alsoCovers: ['F1'] }], selected: ['F1', 'P1'] }
+  const repliesOnly = {
+    plan: plan({ lineComments: [], body: '', bodyCovers: [] }),
+    drafts: [{ id: 'P1', kind: 'reply' as const, commentId: 7, body: 'b', alsoCovers: ['F1'] }],
+    selected: ['F1', 'P1'],
+  }
   expect(textOf(onPreview(repliesOnly))).toContain('Thread replies post on their own; no review event is submitted.')
   // An approval with the replies is a review event.
   expect(textOf(onPreview({ ...repliesOnly, event: 'APPROVE' }))).not.toContain('post on their own')
@@ -756,7 +905,12 @@ test('draft moves to drafting first, with a fresh slate and Comment by default',
   expect(suggestedEvent(onBoard({ selected: ['F2'] }))).toBe('COMMENT')
   expect(suggestedEvent(onBoard({ selected: ['P1'] }))).toBe('COMMENT')
   // set_drafts is accepted now.
-  expect(draftsRejection(next, [{ id: 'F1', kind: 'reply', commentId: 7, body: 'x' }, { id: 'F2', kind: 'body', body: 'y' }])).toBe(null)
+  expect(
+    draftsRejection(next, [
+      { id: 'F1', kind: 'reply', commentId: 7, body: 'x' },
+      { id: 'F2', kind: 'body', body: 'y' },
+    ]),
+  ).toBe(null)
   // Nothing to draft, or not on the board: no change.
   expect(startDrafting(onBoard({ selected: [] }))).toBe(null)
   expect(startDrafting(onBoard({ selected: ['F2'], posted: ['F2'] }))).toBe(null)
@@ -912,18 +1066,45 @@ const PHASES: [string, RunState | null][] = [
   ['none', null],
   ['prepared', base({ warnings: ['Review threads may be incomplete.'], lensSource: 'all-lenses-fallback' })],
   ['finding', base()],
-  ['finding with agents', base({ candidates: { c1: anchored('c1', 'Parser drops the last token', 'critical', 'a.go', 3) }, slots: {
-    'lens:code-reviewer': { role: 'finder', lens: 'code-reviewer', status: 'running', deposited: false, agentId: 'ag1' },
-    verifier: { role: 'verifier', status: 'queued', deposited: false },
-  } })],
+  [
+    'finding with agents',
+    base({
+      candidates: { c1: anchored('c1', 'Parser drops the last token', 'critical', 'a.go', 3) },
+      slots: {
+        'lens:code-reviewer': { role: 'finder', lens: 'code-reviewer', status: 'running', deposited: false, agentId: 'ag1' },
+        verifier: { role: 'verifier', status: 'queued', deposited: false },
+      },
+    }),
+  ],
   ['grouping', base({ stage: 'grouping' })],
-  ['board', onBoard({ pr: { ...base().pr, mergeableState: 'dirty' }, baseAheadCount: 2, posted: ['P2'], board: board({ failedReviewers: ['pr-test-analyzer'], followUp: followUp({ verifierFailed: true }) }) })],
+  [
+    'board',
+    onBoard({
+      pr: { ...base().pr, mergeableState: 'dirty' },
+      baseAheadCount: 2,
+      posted: ['P2'],
+      board: board({ failedReviewers: ['pr-test-analyzer'], followUp: followUp({ verifierFailed: true }) }),
+    }),
+  ],
   ['board with a link', linkBoard],
   ['board with open items', onBoard({ toggled: ['F1', 'F3', 'F5', 'P1'] })],
-  ['empty board', onBoard({ selected: [], board: buildBoard(runOf({ reviewerLogin: 'author', summary: { scale: 'small', notableAreas: [], shapeUnavailable: true } }), []) })],
+  [
+    'empty board',
+    onBoard({ selected: [], board: buildBoard(runOf({ reviewerLogin: 'author', summary: { scale: 'small', notableAreas: [], shapeUnavailable: true } }), []) }),
+  ],
   ['drafting', onBoard({ stage: 'drafting' })],
   ['rewording', onPreview({ stage: 'drafting' })],
-  ['preview', onPreview({ error: 'Posting stopped: 422 Validation Failed.', plan: plan({ moved: [{ id: 'F6', path: 'e.go', line: 1, reason: 'diff-unavailable' }], alreadyPosted: ['P3'], replies: [{ ...plan().replies[0]!, isResolved: true }] }) })],
+  [
+    'preview',
+    onPreview({
+      error: 'Posting stopped: 422 Validation Failed.',
+      plan: plan({
+        moved: [{ id: 'F6', path: 'e.go', line: 1, reason: 'diff-unavailable' }],
+        alreadyPosted: ['P3'],
+        replies: [{ ...plan().replies[0]!, isResolved: true }],
+      }),
+    }),
+  ],
   ['long preview', longPreview],
   ['preview blocked', onPreview({ event: null })],
   ['approve', approveWithoutComments(onBoard())],
@@ -941,7 +1122,8 @@ function specPane(on: On) {
       press: (key) => state.acted.push(key),
       submit: (key, value) => state.acted.push(`${key}=${value}`),
       link: (key, href) => state.acted.push(`link:${key}=${href}`),
-    }))
+    }),
+  )
   return state
 }
 
@@ -981,7 +1163,13 @@ test('the board and the preview draw in a narrow pane', async ($, on) => {
   for (const run of [onBoard(), onPreview(), onBoard({ stage: 'drafting' }), approveWithoutComments(onBoard())]) {
     spec.current = run
     spec.columns = 24
-    const ui = await $.ui.mount({ ...PANE, requestId: 'spec', surface: 'terminal', viewport: { columns: 30, rows: 20 }, props: { ...PANE.props, bodyColumns: 24 } })
+    const ui = await $.ui.mount({
+      ...PANE,
+      requestId: 'spec',
+      surface: 'terminal',
+      viewport: { columns: 30, rows: 20 },
+      props: { ...PANE.props, bodyColumns: 24 },
+    })
     for (const key of viewKeys(view(run))) expect(await ui.find({ key })).toBeDefined()
     await ui.unmount()
   }
@@ -998,7 +1186,7 @@ test('a draft body over 10000 characters draws whole and exact', async ($, on) =
   await ui.unmount()
 })
 
-test('a link in review text is the pane\'s to handle, never opened by the surface', async ($, on) => {
+test("a link in review text is the pane's to handle, never opened by the surface", async ($, on) => {
   const spec = specPane(on)
   spec.current = linkBoard
   const ui = await $.ui.mount({ ...PANE, requestId: 'spec', surface: 'terminal' })
@@ -1048,10 +1236,33 @@ test('a pane that waits undrawn says how to open it', async ($, on) => {
   expect(w.toasts).toHaveLength(1)
 })
 
-test('a narrowed finding says what it was narrowed to under its title, and the run\'s totals close the board', () => {
+test("a narrowed finding says what it was narrowed to under its title, and the run's totals close the board", () => {
   const b = board()
-  b.recommendedToPost[1] = { ...b.recommendedToPost[1]!, verdict: 'narrowed', refutation: { verdict: 'narrowed', reasoning: 'only on empty input', severity: 'important', introducedByPr: 'yes', tightenedClaim: 'The error is swallowed only when the file is empty.' } }
-  const run = onBoard({ board: b, startedAt: 1000, slots: { a: { role: 'finder', lens: 'code-reviewer', status: 'done', deposited: true, agentId: 'ag1', usage: { input: 3000, output: 100, cacheRead: 0, cacheWrite: 0, usd: 1.5 } } } })
+  b.recommendedToPost[1] = {
+    ...b.recommendedToPost[1]!,
+    verdict: 'narrowed',
+    refutation: {
+      verdict: 'narrowed',
+      reasoning: 'only on empty input',
+      severity: 'important',
+      introducedByPr: 'yes',
+      tightenedClaim: 'The error is swallowed only when the file is empty.',
+    },
+  }
+  const run = onBoard({
+    board: b,
+    startedAt: 1000,
+    slots: {
+      a: {
+        role: 'finder',
+        lens: 'code-reviewer',
+        status: 'done',
+        deposited: true,
+        agentId: 'ag1',
+        usage: { input: 3000, output: 100, cacheRead: 0, cacheWrite: 0, usd: 1.5 },
+      },
+    },
+  })
   const t = textOf(run, { now: 61000 })
   expect(t).toContain('Error is swallowed\nNarrowed to: The error is swallowed only when the file is empty.\nnarrowed by a challenge')
   expect(t).not.toContain('**Narrowed to:**')

@@ -4,14 +4,30 @@ import { latestName, readPointer, readSaved, RECORD_MAX, recordFile, restoreRun,
 import { runOf, slot } from './fixtures'
 
 test('a stage change writes one file named by run, order and stage; no change writes none', () => {
-  const finding = runOf({ startedAt: 1000, slots: { a: slot({ usage: { input: 100, output: 20, cacheRead: 5, cacheWrite: 0, usd: 0.5 }, startedAt: 1000, endedAt: 4000, status: 'done' }) } })
+  const finding = runOf({
+    startedAt: 1000,
+    slots: { a: slot({ usage: { input: 100, output: 20, cacheRead: 5, cacheWrite: 0, usd: 0.5 }, startedAt: 1000, endedAt: 4000, status: 'done' }) },
+  })
   expect(recordFile(finding, finding, 5000)).toBe(null)
   expect(recordFile(finding, null, 5000)).toBe(null)
   const file = recordFile({ ...finding, stage: 'selecting' }, finding, 5000)!
   expect(file.name).toBe('review-r1-02-finding.json')
   const body = JSON.parse(file.text)
   expect(body).toMatchObject({ v: 3, runId: 'r1', stage: 'finding', at: 5000, handle: 'o/r#1', totals: { agents: 1, tokens: 125, usd: 0.5, elapsedMs: 4000 } })
-  expect(body.agents).toEqual([{ key: 'a', role: 'finder', lens: 'code-reviewer', status: 'done', deposited: false, agentId: 'ag1', startedAt: 1000, endedAt: 4000, durationMs: 3000, usage: { input: 100, output: 20, cacheRead: 5, cacheWrite: 0, usd: 0.5 } }])
+  expect(body.agents).toEqual([
+    {
+      key: 'a',
+      role: 'finder',
+      lens: 'code-reviewer',
+      status: 'done',
+      deposited: false,
+      agentId: 'ag1',
+      startedAt: 1000,
+      endedAt: 4000,
+      durationMs: 3000,
+      usage: { input: 100, output: 20, cacheRead: 5, cacheWrite: 0, usd: 0.5 },
+    },
+  ])
   expect(body.run.runId).toBe('r1')
   // Another run's first stage is a change too.
   expect(recordFile(runOf({ runId: 'r0' }), finding, 5000)!.name).toBe('review-r1-02-finding.json')
@@ -32,7 +48,8 @@ const at = { checkoutExists: true, head: 'a'.repeat(40) }
 
 test('a pointer and a saved run are read defensively', () => {
   expect(readPointer({ v: 3, runId: 'rabc', recordDir: '/data' })).toEqual({ v: 3, runId: 'rabc', recordDir: '/data' })
-  for (const bad of [null, { v: 2, runId: 'rabc', recordDir: '/d' }, { v: 3, runId: '../x', recordDir: '/d' }, { v: 3, runId: 'rabc', recordDir: '' }]) expect(readPointer(bad)).toBe(null)
+  for (const bad of [null, { v: 2, runId: 'rabc', recordDir: '/d' }, { v: 3, runId: '../x', recordDir: '/d' }, { v: 3, runId: 'rabc', recordDir: '' }])
+    expect(readPointer(bad)).toBe(null)
   expect(readSaved(JSON.stringify(runOf()), 'r1')!.runId).toBe('r1')
   expect(readSaved(JSON.stringify(runOf()), 'r2')).toBe(null)
   expect(readSaved('{', 'r1')).toBe(null)
@@ -57,7 +74,9 @@ test('agents that were running are lost; each stage settles with what landed', (
 })
 
 test('a checkout that is gone or has moved makes the restored board read-only', () => {
-  expect(restoreRun(runOf({ stage: 'board' }), { checkoutExists: false, head: null }).run.readOnly).toBe('The checkout this review ran in is gone, so the board is read-only.')
+  expect(restoreRun(runOf({ stage: 'board' }), { checkoutExists: false, head: null }).run.readOnly).toBe(
+    'The checkout this review ran in is gone, so the board is read-only.',
+  )
   const plan = { headSha: 'h', mergeBase: 'm', replies: [], lineComments: [], body: 'b', bodyCovers: ['F1'], moved: [], alreadyPosted: [] }
   const moved = restoreRun(runOf({ stage: 'preview', plan }), { checkoutExists: true, head: 'f'.repeat(40) }).run
   expect(moved).toMatchObject({ stage: 'board', readOnly: 'The checkout has moved since this review, so the board is read-only.' })
@@ -70,9 +89,17 @@ test('a checkout that is gone or has moved makes the restored board read-only', 
 
 test('a challenge in flight on the restored board settles, keeping the verdict it had', () => {
   const groups = [
-    { id: 'F1', members: [], challenge: 'running' as const, refutation: { verdict: 'survived' as const, reasoning: 'r', severity: 'important' as const, introducedByPr: 'yes' as const } },
+    {
+      id: 'F1',
+      members: [],
+      challenge: 'running' as const,
+      refutation: { verdict: 'survived' as const, reasoning: 'r', severity: 'important' as const, introducedByPr: 'yes' as const },
+    },
     { id: 'F2', members: [], challenge: 'queued' as const },
   ]
   const out = restoreRun(runOf({ stage: 'board', groups, slots: { 'refuter:1': slot({ role: 'refuter', groupIds: ['F1', 'F2'] }) } }), at).run
-  expect(out.groups.map((g) => [g.id, g.challenge])).toEqual([['F1', 'done'], ['F2', 'failed']])
+  expect(out.groups.map((g) => [g.id, g.challenge])).toEqual([
+    ['F1', 'done'],
+    ['F2', 'failed'],
+  ])
 })

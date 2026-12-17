@@ -12,14 +12,20 @@ export const SELECTION_SCHEMA = {
     lenses: {
       type: 'array',
       items: {
-        type: 'object', additionalProperties: false, required: ['name', 'rationale'],
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'rationale'],
         properties: { name: { type: 'string', enum: LENS_NAMES }, rationale: { type: 'string' } },
       },
     },
     shape: {
-      type: 'object', additionalProperties: false, required: ['fileCount', 'additions', 'deletions', 'notableAreas'],
+      type: 'object',
+      additionalProperties: false,
+      required: ['fileCount', 'additions', 'deletions', 'notableAreas'],
       properties: {
-        fileCount: { type: 'integer' }, additions: { type: 'integer' }, deletions: { type: 'integer' },
+        fileCount: { type: 'integer' },
+        additions: { type: 'integer' },
+        deletions: { type: 'integer' },
         notableAreas: { type: 'array', items: { type: 'string' } },
       },
     },
@@ -34,11 +40,15 @@ export const GROUPING_SCHEMA = {
     groups: {
       type: 'array',
       items: {
-        type: 'object', additionalProperties: false, required: ['members'],
+        type: 'object',
+        additionalProperties: false,
+        required: ['members'],
         properties: {
           members: { type: 'array', items: { type: 'string' } },
           overlap: {
-            type: 'object', additionalProperties: false, required: ['status', 'threadId'],
+            type: 'object',
+            additionalProperties: false,
+            required: ['status', 'threadId'],
             properties: { status: { type: 'string', enum: ['overlaps', 'already_covered'] }, threadId: { type: 'string' }, rationale: { type: 'string' } },
           },
           priorId: { type: 'string' },

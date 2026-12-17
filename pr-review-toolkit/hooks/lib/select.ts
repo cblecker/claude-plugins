@@ -34,9 +34,15 @@ export function parseSelection(j: unknown): Selection | null {
   else lenses.sort((a, b) => (a.name === 'code-reviewer' ? -1 : b.name === 'code-reviewer' ? 1 : 0))
   const s = j.shape
   const fileCount = isRecord(s) ? count(s.fileCount) : null
-  const shape: DiffShape | null = isRecord(s) && fileCount !== null
-    ? { fileCount, additions: count(s.additions) ?? 0, deletions: count(s.deletions) ?? 0, notableAreas: Array.isArray(s.notableAreas) ? s.notableAreas.map(String) : [] }
-    : null
+  const shape: DiffShape | null =
+    isRecord(s) && fileCount !== null
+      ? {
+          fileCount,
+          additions: count(s.additions) ?? 0,
+          deletions: count(s.deletions) ?? 0,
+          notableAreas: Array.isArray(s.notableAreas) ? s.notableAreas.map(String) : [],
+        }
+      : null
   return { lenses, shape }
 }
 
@@ -47,17 +53,36 @@ export function fallbackSelection(): Selection {
 
 // Ask a model which lenses the diff needs. Any failure (a throw, no answer, an
 // unparseable or empty answer, twice) runs every lens instead.
-export async function selectLenses(io: Io, diff: DiffSummary, model: string): Promise<Selection & { source: 'selector' | 'all-lenses-fallback'; reason?: string }> {
-  const prompt = '## Changed files (name-status)\n' + diff.nameStatus.slice(0, 20000) +
-    '\n## Per-file churn (numstat)\n' + diff.numstat.slice(0, 20000) + '\n## Shortstat\n' + diff.shortstat +
-    '\n## Available lenses\n' + ROSTER.map((l) => `- ${l.name}: ${l.runsWhen}`).join('\n') +
+export async function selectLenses(
+  io: Io,
+  diff: DiffSummary,
+  model: string,
+): Promise<Selection & { source: 'selector' | 'all-lenses-fallback'; reason?: string }> {
+  const prompt =
+    '## Changed files (name-status)\n' +
+    diff.nameStatus.slice(0, 20000) +
+    '\n## Per-file churn (numstat)\n' +
+    diff.numstat.slice(0, 20000) +
+    '\n## Shortstat\n' +
+    diff.shortstat +
+    '\n## Available lenses\n' +
+    ROSTER.map((l) => `- ${l.name}: ${l.runsWhen}`).join('\n') +
     '\n## Rules\n- Be liberal: when in doubt, include the lens.\n- code-reviewer always runs.\n- One-line rationale per selected lens, grounded in the file list.\n' +
     '- Report shape: fileCount, additions, deletions from shortstat (0 when absent); notableAreas = paths or subsystems with the highest review signal.\n' +
     'Reply with ONLY a JSON object: {"lenses":[{"name":string,"rationale":string}],"shape":{"fileCount":number,"additions":number,"deletions":number,"notableAreas":[string]}}'
-  const out = await structuredCall(io, {
-    model, system: 'You select code review lenses for a pull request. Output JSON only.', prompt,
-    maxTokens: 4000, effort: 'medium', timeoutMs: 180000, schema: SELECTION_SCHEMA,
-  }, (j) => parseSelection(j) ?? 'no known lens in the reply')
+  const out = await structuredCall(
+    io,
+    {
+      model,
+      system: 'You select code review lenses for a pull request. Output JSON only.',
+      prompt,
+      maxTokens: 4000,
+      effort: 'medium',
+      timeoutMs: 180000,
+      schema: SELECTION_SCHEMA,
+    },
+    (j) => parseSelection(j) ?? 'no known lens in the reply',
+  )
   if ('value' in out) return { ...out.value, source: 'selector' }
   return { ...fallbackSelection(), source: 'all-lenses-fallback', reason: out.failed }
 }

@@ -1,10 +1,31 @@
 import { expect, test } from 'claude-code/testing'
-import { dismissedUnchanged, MEMORY_CLAIM_MAX, MEMORY_MAX_FINDINGS, MEMORY_TITLE_MAX, memoryKey, quotePrefix, readMemory, rememberRun, staleKeys } from '../hooks/lib/memory'
+import {
+  dismissedUnchanged,
+  MEMORY_CLAIM_MAX,
+  MEMORY_MAX_FINDINGS,
+  MEMORY_TITLE_MAX,
+  memoryKey,
+  quotePrefix,
+  readMemory,
+  rememberRun,
+  staleKeys,
+} from '../hooks/lib/memory'
 import { buildBoard } from '../hooks/lib/board'
 import type { PriorFinding, RunState } from '../hooks/lib/types'
 import { candidate, finding, runOf } from './fixtures'
 
-const prior = (over: Partial<PriorFinding> = {}): PriorFinding => ({ id: 'm1', path: 'a.go', line: 3, quotePrefix: 'code for one', title: 'one', claim: 'c', severity: 'important', disposition: 'dismissed', headSha: 'c'.repeat(40), ...over })
+const prior = (over: Partial<PriorFinding> = {}): PriorFinding => ({
+  id: 'm1',
+  path: 'a.go',
+  line: 3,
+  quotePrefix: 'code for one',
+  title: 'one',
+  claim: 'c',
+  severity: 'important',
+  disposition: 'dismissed',
+  headSha: 'c'.repeat(40),
+  ...over,
+})
 
 const boardRun = (over: Partial<RunState> = {}): RunState => {
   const run = runOf({
@@ -14,8 +35,26 @@ const boardRun = (over: Partial<RunState> = {}): RunState => {
       c2: { ...candidate('c2', 'code-reviewer', finding('two', 'critical', 'b.go', 9)), check: { quote: 'ok', inDiff: true } },
     },
     groups: [
-      { id: 'F1', members: ['c1'], challenge: 'done', priorId: 'm1', refutation: { verdict: 'survived', reasoning: 'r', severity: 'important', introducedByPr: 'yes' } },
-      { id: 'F2', members: ['c2'], challenge: 'done', refutation: { verdict: 'refuted', reasoning: 'r', severity: 'critical', introducedByPr: 'yes', counterQuote: { path: 'b.go', line: 1, quote: 'guard(x)' }, counterCheck: 'ok' } },
+      {
+        id: 'F1',
+        members: ['c1'],
+        challenge: 'done',
+        priorId: 'm1',
+        refutation: { verdict: 'survived', reasoning: 'r', severity: 'important', introducedByPr: 'yes' },
+      },
+      {
+        id: 'F2',
+        members: ['c2'],
+        challenge: 'done',
+        refutation: {
+          verdict: 'refuted',
+          reasoning: 'r',
+          severity: 'critical',
+          introducedByPr: 'yes',
+          counterQuote: { path: 'b.go', line: 1, quote: 'guard(x)' },
+          counterCheck: 'ok',
+        },
+      },
     ],
     ...over,
   })
@@ -24,7 +63,12 @@ const boardRun = (over: Partial<RunState> = {}): RunState => {
 
 test('one key per PR, and a stored value read defensively', () => {
   expect(memoryKey({ owner: 'O', repo: 'R', number: 7 })).toBe('pr:o/r#7')
-  expect(readMemory({ v: 1, touchedAt: 5, actedHead: 'h', findings: [prior(), { id: 'bad' }] })).toEqual({ v: 1, touchedAt: 5, actedHead: 'h', findings: [prior()] })
+  expect(readMemory({ v: 1, touchedAt: 5, actedHead: 'h', findings: [prior(), { id: 'bad' }] })).toEqual({
+    v: 1,
+    touchedAt: 5,
+    actedHead: 'h',
+    findings: [prior()],
+  })
   for (const bad of [null, 'x', { v: 2, findings: [] }, { v: 1 }]) expect(readMemory(bad)).toBe(null)
   // A severity or disposition that is not a string is dropped, even one that stringifies to a valid name.
   expect(readMemory({ v: 1, findings: [prior({ severity: ['important'] as never }), prior({ disposition: ['dismissed'] as never })] })!.findings).toEqual([])
@@ -53,7 +97,7 @@ test('the run is remembered: a matched finding updates its entry, a new one is a
   expect(mem.findings[0]).toMatchObject({ path: 'a.go', line: 3, quotePrefix: 'code for one', headSha: run.pr.headSha, runId: 'r1', groupId: 'F1' })
 })
 
-test('a finding\'s title and claim are stored capped', () => {
+test("a finding's title and claim are stored capped", () => {
   const run = boardRun()
   const long = { ...run, groups: run.groups.map((g) => ({ ...g, title: 't'.repeat(5000), claim: 'c'.repeat(50000) })) }
   const [f] = rememberRun(null, long, 1).findings
@@ -63,7 +107,10 @@ test('a finding\'s title and claim are stored capped', () => {
 test('a later write of the same run updates the entries it wrote, never adds them again', () => {
   const first = rememberRun(null, boardRun(), 1)
   const again = rememberRun(first, boardRun({ dismissed: ['F2'] }), 2)
-  expect(again.findings.map((f) => [f.id, f.title, f.disposition])).toEqual([['m1', 'one', 'parked'], ['m2', 'two', 'dismissed']])
+  expect(again.findings.map((f) => [f.id, f.title, f.disposition])).toEqual([
+    ['m1', 'one', 'parked'],
+    ['m2', 'two', 'dismissed'],
+  ])
 })
 
 test('a finding dismissed before stays dismissed while this run only parks it; no action keeps the old baseline', () => {
@@ -88,10 +135,15 @@ test('memory keeps the newest findings, parked ones dropped first', () => {
 
 test('stale and unreadable PR memories are evicted; other keys are left alone', () => {
   const day = 24 * 3600 * 1000
-  expect(staleKeys([
-    { key: 'pr:o/r#1', value: { v: 1, touchedAt: 0, findings: [] } },
-    { key: 'pr:o/r#2', value: { v: 1, touchedAt: 80 * day, findings: [] } },
-    { key: 'pr:o/r#3', value: 'junk' },
-    { key: 'style', value: {} },
-  ], 100 * day)).toEqual(['pr:o/r#1', 'pr:o/r#3'])
+  expect(
+    staleKeys(
+      [
+        { key: 'pr:o/r#1', value: { v: 1, touchedAt: 0, findings: [] } },
+        { key: 'pr:o/r#2', value: { v: 1, touchedAt: 80 * day, findings: [] } },
+        { key: 'pr:o/r#3', value: 'junk' },
+        { key: 'style', value: {} },
+      ],
+      100 * day,
+    ),
+  ).toEqual(['pr:o/r#1', 'pr:o/r#3'])
 })

@@ -6,16 +6,30 @@ import { MAX_ATTEMPTS } from './machine'
 // options, the run's bounds, and the session's agents.
 
 export type Options = {
-  finderModel: string; refuterModel: string; utilityModel: string
-  finderMaxTurns: number; refuterMaxTurns: number; slotDeadlineMinutes: number
-  refuteCap: number; groupsPerRefuter: number; inlinePatchChars: number
-  deltaFirst: boolean; memory: boolean
+  finderModel: string
+  refuterModel: string
+  utilityModel: string
+  finderMaxTurns: number
+  refuterMaxTurns: number
+  slotDeadlineMinutes: number
+  refuteCap: number
+  groupsPerRefuter: number
+  inlinePatchChars: number
+  deltaFirst: boolean
+  memory: boolean
 }
 export const DEFAULT_OPTIONS: Options = {
-  finderModel: '', refuterModel: '', utilityModel: '',
-  finderMaxTurns: 60, refuterMaxTurns: 40, slotDeadlineMinutes: 15,
-  refuteCap: 12, groupsPerRefuter: 4, inlinePatchChars: 60000,
-  deltaFirst: true, memory: true,
+  finderModel: '',
+  refuterModel: '',
+  utilityModel: '',
+  finderMaxTurns: 60,
+  refuterMaxTurns: 40,
+  slotDeadlineMinutes: 15,
+  refuteCap: 12,
+  groupsPerRefuter: 4,
+  inlinePatchChars: 60000,
+  deltaFirst: true,
+  memory: true,
 }
 
 // The model class each role runs on when its option is empty. Each environment maps the
@@ -29,17 +43,20 @@ const num = (v: unknown, d: number, min: number): number => (typeof v === 'numbe
 // default.
 export function readOptions(raw: Readonly<Record<string, unknown>> | undefined): Options {
   const o = raw ?? {}
-  const s = (k: keyof Options): string => (typeof o[k] === 'string' ? (o[k] as string).trim() : DEFAULT_OPTIONS[k] as string)
-  const b = (k: keyof Options): boolean => (typeof o[k] === 'boolean' ? o[k] as boolean : DEFAULT_OPTIONS[k] as boolean)
+  const s = (k: keyof Options): string => (typeof o[k] === 'string' ? (o[k] as string).trim() : (DEFAULT_OPTIONS[k] as string))
+  const b = (k: keyof Options): boolean => (typeof o[k] === 'boolean' ? (o[k] as boolean) : (DEFAULT_OPTIONS[k] as boolean))
   return {
-    finderModel: s('finderModel'), refuterModel: s('refuterModel'), utilityModel: s('utilityModel'),
+    finderModel: s('finderModel'),
+    refuterModel: s('refuterModel'),
+    utilityModel: s('utilityModel'),
     finderMaxTurns: num(o.finderMaxTurns, DEFAULT_OPTIONS.finderMaxTurns, 1),
     refuterMaxTurns: num(o.refuterMaxTurns, DEFAULT_OPTIONS.refuterMaxTurns, 1),
     slotDeadlineMinutes: num(o.slotDeadlineMinutes, DEFAULT_OPTIONS.slotDeadlineMinutes, 1),
     refuteCap: num(o.refuteCap, DEFAULT_OPTIONS.refuteCap, 0),
     groupsPerRefuter: num(o.groupsPerRefuter, DEFAULT_OPTIONS.groupsPerRefuter, 1),
     inlinePatchChars: num(o.inlinePatchChars, DEFAULT_OPTIONS.inlinePatchChars, 0),
-    deltaFirst: b('deltaFirst'), memory: b('memory'),
+    deltaFirst: b('deltaFirst'),
+    memory: b('memory'),
   }
 }
 
@@ -51,12 +68,22 @@ export function limitsFor(options: Options, concurrent: number, now: number): Li
     now,
     capacity: Math.max(1, Math.min(MAX_PARALLEL, concurrent - 2)),
     deadlineMs: options.slotDeadlineMinutes * 60000,
-    refuteCap: options.refuteCap, groupsPerRefuter: options.groupsPerRefuter,
+    refuteCap: options.refuteCap,
+    groupsPerRefuter: options.groupsPerRefuter,
     maxAttempts: MAX_ATTEMPTS,
   }
 }
 
-type AgentRow = { id: string; status: string; name?: string; description?: string; tokenCount?: number; usage?: readonly { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; model?: string }[]; cost?: { usd: number }; model?: string }
+type AgentRow = {
+  id: string
+  status: string
+  name?: string
+  description?: string
+  tokenCount?: number
+  usage?: readonly { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; model?: string }[]
+  cost?: { usd: number }
+  model?: string
+}
 
 // The session's agents as the tick reads them: status by id, id by spawn name.
 export function liveAgents(rows: readonly AgentRow[]): LiveAgents {

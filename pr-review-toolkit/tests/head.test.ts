@@ -14,8 +14,13 @@ function stub(head: string | Error, fails?: string) {
       git.push(argv.slice(1).join(' '))
       return { exitCode: fails && argv.includes(fails) ? 1 : 0, stdout: argv.includes('--name-only') ? 'b.go\0other.go\0' : '', stderr: '' }
     },
-    mcp: async () => { if (head instanceof Error) throw head; return { content: [{ type: 'text', text: JSON.stringify({ head: { sha: head } }) }] } },
-    complete: async () => { throw new Error('unexpected model call') },
+    mcp: async () => {
+      if (head instanceof Error) throw head
+      return { content: [{ type: 'text', text: JSON.stringify({ head: { sha: head } }) }] }
+    },
+    complete: async () => {
+      throw new Error('unexpected model call')
+    },
   }
   return { io, git }
 }
@@ -29,7 +34,8 @@ test('readHead: the head is where it was, moved on with the PR files that change
   expect(moved.git.slice(0, 2)).toEqual(['fetch --no-write-fetch-head origin refs/pull/1/head', `merge-base --is-ancestor ${HEAD} ${NEW}`])
   expect(await readHead(stub(NEW, '--is-ancestor').io, run)).toEqual({ sha: NEW, rewritten: true })
   // A git failure is not a rewritten branch.
-  for (const fails of ['fetch', '--name-only']) expect(await readHead(stub(NEW, fails).io, run)).toEqual({ sha: NEW, unread: expect.stringContaining('failed') })
+  for (const fails of ['fetch', '--name-only'])
+    expect(await readHead(stub(NEW, fails).io, run)).toEqual({ sha: NEW, unread: expect.stringContaining('failed') })
   const option = stub('--upload-pack=x')
   expect(await readHead(option.io, run)).toEqual({ sha: '--upload-pack=x', unread: expect.any(String) })
   expect(option.git).toEqual([])

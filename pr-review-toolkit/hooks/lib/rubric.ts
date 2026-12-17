@@ -26,8 +26,7 @@ export type Route = { section: BoardSection; severity: Severity; flags: string[]
 
 // A counter-quote the quote check found in the file: the one fact a refuter can ground a
 // lower rating or a refutation on.
-export const groundedCounter = (r: Refutation | undefined): boolean =>
-  !!r?.counterQuote && (r.counterCheck === 'ok' || r.counterCheck === 'moved')
+export const groundedCounter = (r: Refutation | undefined): boolean => !!r?.counterQuote && (r.counterCheck === 'ok' || r.counterCheck === 'moved')
 
 // The severity the item shows: the refuter may raise it freely, and lower it only with a
 // grounded counter-quote. A lower rating is always a flag, whether or not it counted.
@@ -44,7 +43,7 @@ function severityOf(input: RouteInput, flags: string[]): Severity {
 }
 
 const UNCONFIRMED: Partial<Record<ItemVerdict, string>> = {
-  contested: 'unconfirmed: the refuter\'s counter-quote was not found in the code',
+  contested: "unconfirmed: the refuter's counter-quote was not found in the code",
   unverifiable: 'unconfirmed: the refuter could not verify it',
   failed: 'unconfirmed: the challenge did not complete',
   'not-challenged': 'not challenged',
@@ -67,7 +66,7 @@ export function route(input: RouteInput): Route {
     else flags.push('refuter says this predates the PR')
   }
   let base = baseRoute(input.verdict, handling, flags)
-  if (preExisting && base.section === 'recommendedToPost') base = { section: 'discussionOnly', note: 'Pre-existing: outside the PR\'s changes.' }
+  if (preExisting && base.section === 'recommendedToPost') base = { section: 'discussionOnly', note: "Pre-existing: outside the PR's changes." }
   else if (preExisting) flags.push('pre-existing')
   if (input.unchangedSinceReview && handling !== 'critical' && base.section === 'recommendedToPost') {
     base = { section: 'discussionOnly', note: `Code unchanged since your review${input.reviewedCommit ? ' at ' + input.reviewedCommit.slice(0, 7) : ''}.` }
@@ -79,7 +78,7 @@ export function route(input: RouteInput): Route {
 function baseRoute(verdict: ItemVerdict, severity: Severity, flags: string[]): { section: BoardSection; note?: string } {
   if (verdict === 'unanchored') return { section: 'discussionOnly', note: 'The quoted code was not found at that location, so it was not challenged.' }
   if (severity === 'suggestion') {
-    if (verdict === 'refuted') return { section: 'discarded', note: 'Refuted: the refuter\'s counter-quote is in the code.' }
+    if (verdict === 'refuted') return { section: 'discarded', note: "Refuted: the refuter's counter-quote is in the code." }
     return { section: 'discussionOnly' }
   }
   switch (verdict) {
@@ -87,11 +86,17 @@ function baseRoute(verdict: ItemVerdict, severity: Severity, flags: string[]): {
     case 'narrowed':
       return { section: 'recommendedToPost' }
     case 'refuted':
-      if (severity === 'critical') { flags.push('refuted, with a counter-quote found in the code'); return { section: 'discussionOnly', note: 'Refuted: check the refuter\'s counter-quote.' } }
-      return { section: 'discarded', note: 'Refuted: the refuter\'s counter-quote is in the code.' }
+      if (severity === 'critical') {
+        flags.push('refuted, with a counter-quote found in the code')
+        return { section: 'discussionOnly', note: "Refuted: check the refuter's counter-quote." }
+      }
+      return { section: 'discarded', note: "Refuted: the refuter's counter-quote is in the code." }
     default: {
       const flag = UNCONFIRMED[verdict]
-      if (severity === 'critical') { if (flag) flags.push(flag); return { section: 'recommendedToPost' } }
+      if (severity === 'critical') {
+        if (flag) flags.push(flag)
+        return { section: 'recommendedToPost' }
+      }
       if (flag && verdict !== 'not-challenged') flags.push(flag)
       return { section: 'discussionOnly', note: verdict === 'not-challenged' ? 'Not challenged.' : 'Unconfirmed: the challenge did not settle it.' }
     }

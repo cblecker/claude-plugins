@@ -2,15 +2,34 @@ import type { BoardSection, ReviewEvent, RunState } from './types'
 import { isOnBoard, isWorking } from './types'
 import { findItem } from './board'
 import { BODY_MAX } from './posting'
-import { demoteItem, dismissItem, eventAllowed, noteText, previewWithoutDrafts, promoteItem, restoreItem, selectable, setBodyNote, startDrafting, toggleSelect } from './pane'
+import {
+  demoteItem,
+  dismissItem,
+  eventAllowed,
+  noteText,
+  previewWithoutDrafts,
+  promoteItem,
+  restoreItem,
+  selectable,
+  setBodyNote,
+  startDrafting,
+  toggleSelect,
+} from './pane'
 
 // update_review: the review changed from chat, by the rules of the pane's own controls.
 // Pure. Each change applies on its own, and the answer names what changed and what was
 // refused, and why.
 
 export type ReviewUpdate = {
-  restore?: string[]; promote?: string[]; demote?: string[]; dismiss?: string[]
-  select?: string[]; deselect?: string[]; event?: ReviewEvent; body?: string; startDraft?: boolean
+  restore?: string[]
+  promote?: string[]
+  demote?: string[]
+  dismiss?: string[]
+  select?: string[]
+  deselect?: string[]
+  event?: ReviewEvent
+  body?: string
+  startDraft?: boolean
 }
 // drafting: the run now collects drafts, so the answer carries the draft request.
 export type Updated = { run: RunState | null; changed: string[]; refused: string[]; drafting: boolean }
@@ -25,7 +44,12 @@ const MOVES: Move[] = [
   { key: 'demote', from: ['recommendedToPost'], onPosted: false, apply: demoteItem, done: 'demoted to Other findings' },
   { key: 'dismiss', from: ['recommendedToPost', 'discussionOnly'], onPosted: false, apply: dismissItem, done: 'dismissed to Not posting' },
 ]
-const SECTION_WORDS: Record<BoardSection, string> = { recommendedToPost: 'Recommended', discussionOnly: 'Other findings', alreadyCovered: 'Not posting', discarded: 'Not posting' }
+const SECTION_WORDS: Record<BoardSection, string> = {
+  recommendedToPost: 'Recommended',
+  discussionOnly: 'Other findings',
+  alreadyCovered: 'Not posting',
+  discarded: 'Not posting',
+}
 const EVENTS: readonly string[] = ['COMMENT', 'REQUEST_CHANGES', 'APPROVE']
 
 // Why nothing of the review can change now, or null.
@@ -38,18 +62,28 @@ function closed(run: RunState | null): string | null {
 }
 
 const itemsClosed = (run: RunState): string | null =>
-  run.stage === 'drafting' ? 'comments are being drafted; Back to board in the pane drops them'
-    : run.stage === 'preview' ? 'the preview is open; Edit in the pane goes back to the board and drops the drafts'
+  run.stage === 'drafting'
+    ? 'comments are being drafted; Back to board in the pane drops them'
+    : run.stage === 'preview'
+      ? 'the preview is open; Edit in the pane goes back to the board and drops the drafts'
       : null
 
 export function updateReview(given: RunState | null, input: Record<string, unknown>): Updated {
   const out: Updated = { run: given, changed: [], refused: [], drafting: false }
   const shut = closed(given)
-  if (shut || !given) { out.refused.push(shut ?? ''); return out }
+  if (shut || !given) {
+    out.refused.push(shut ?? '')
+    return out
+  }
   let run = given
-  const refuse = (what: string, why: string) => { out.refused.push(`${what}: ${why}`) }
+  const refuse = (what: string, why: string) => {
+    out.refused.push(`${what}: ${why}`)
+  }
   const take = (next: RunState | null, what: string, done: string) => {
-    if (!next || next === run) { refuse(what, 'it does not apply now'); return }
+    if (!next || next === run) {
+      refuse(what, 'it does not apply now')
+      return
+    }
     run = next
     out.changed.push(`${what}: ${done}`)
   }
@@ -58,9 +92,15 @@ export function updateReview(given: RunState | null, input: Record<string, unkno
   const ids = (key: string): string[] => {
     const value = input[key]
     if (value === undefined) return []
-    if (!Array.isArray(value) || value.some((id) => typeof id !== 'string')) { refuse(key, 'must be an array of ids'); return [] }
+    if (!Array.isArray(value) || value.some((id) => typeof id !== 'string')) {
+      refuse(key, 'must be an array of ids')
+      return []
+    }
     const why = value.length ? itemsClosed(run) : null
-    if (why) { refuse(`${key} ${value.map(shortId).join(', ')}`, why); return [] }
+    if (why) {
+      refuse(`${key} ${value.map(shortId).join(', ')}`, why)
+      return []
+    }
     return [...new Set(value as string[])]
   }
 
@@ -71,7 +111,8 @@ export function updateReview(given: RunState | null, input: Record<string, unkno
       if (isFollowUp(run, id)) refuse(what, 'a follow-up item can only be selected or deselected')
       else if (!section) refuse(what, 'there is no such item on the board')
       else if (!onPosted && run.posted.includes(id)) refuse(what, 'it has been posted')
-      else if (!from.includes(section)) refuse(what, `it is in ${SECTION_WORDS[section]}${key === 'promote' && section !== 'recommendedToPost' ? '; restore it first' : ''}`)
+      else if (!from.includes(section))
+        refuse(what, `it is in ${SECTION_WORDS[section]}${key === 'promote' && section !== 'recommendedToPost' ? '; restore it first' : ''}`)
       else take(apply(run, id), what, done)
     }
   }
@@ -110,8 +151,10 @@ export function updateReview(given: RunState | null, input: Record<string, unkno
     const drafting = startDrafting(run)
     const preview = previewWithoutDrafts(run)
     if (why) refuse('startDraft', why)
-    else if (drafting) { take(drafting, 'startDraft', `collecting drafts for ${drafting.selected.join(', ')}`); out.drafting = true }
-    else if (preview !== run) take(preview, 'startDraft', 'nothing is selected, so the preview is open with no comments')
+    else if (drafting) {
+      take(drafting, 'startDraft', `collecting drafts for ${drafting.selected.join(', ')}`)
+      out.drafting = true
+    } else if (preview !== run) take(preview, 'startDraft', 'nothing is selected, so the preview is open with no comments')
     else refuse('startDraft', 'nothing is selected, and there is no approval or review body text to preview')
   }
 

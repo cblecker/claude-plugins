@@ -11,8 +11,13 @@ export const MB = 'b'.repeat(40)
 export const A_GO = ['package a', '', 'func parse(s string) []string {', '\treturn split(s)[:1]', '}'].join('\n')
 export const B_GO = ['package b', '', 'func load() {', '\t_ = os.ReadFile(p)', '}'].join('\n')
 
-export const PANE = { plugin: 'pr-review-toolkit', component: 'Pane', requestId: 'pr-review', viewport: { columns: 120, rows: 40 },
-  props: { title: 'PR review', isFocused: true, bodyColumns: 100, placement: 'inline', scroll: { offset: 0, bodyRows: 30 }, view: {} } } as const
+export const PANE = {
+  plugin: 'pr-review-toolkit',
+  component: 'Pane',
+  requestId: 'pr-review',
+  viewport: { columns: 120, rows: 40 },
+  props: { title: 'PR review', isFocused: true, bodyColumns: 100, placement: 'inline', scroll: { offset: 0, bodyRows: 30 }, view: {} },
+} as const
 
 const proc = (stdout: string, exitCode = 0) => ({ exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false })
 const GIT: Record<string, ReturnType<typeof proc>> = {
@@ -47,7 +52,16 @@ export const WRITES = ['pull_request_review_write:create', 'add_comment_to_pendi
 const GITHUB: Record<string, unknown> = {
   get_me: { login: 'me' },
   list_pull_requests: [{ number: 1, head: { sha: HEAD } }],
-  'pull_request_read:get': { number: 1, title: 'Fix the parser', body: '', state: 'open', mergeable_state: 'clean', user: { login: 'author' }, head: { ref: 'feat/x', sha: HEAD }, base: { ref: 'main', repo: { full_name: 'o/r' } } },
+  'pull_request_read:get': {
+    number: 1,
+    title: 'Fix the parser',
+    body: '',
+    state: 'open',
+    mergeable_state: 'clean',
+    user: { login: 'author' },
+    head: { ref: 'feat/x', sha: HEAD },
+    base: { ref: 'main', repo: { full_name: 'o/r' } },
+  },
   'pull_request_read:get_review_comments': { review_threads: [], pageInfo: { hasNextPage: false } },
   'pull_request_read:get_reviews': [],
   ...Object.fromEntries(WRITES.map((key) => [key, { ok: true }])),
@@ -55,15 +69,23 @@ const GITHUB: Record<string, unknown> = {
 
 export type Spawn = { agentId: string; subagentType: string; name: string; prompt: string; cwd?: string }
 export type World = {
-  opened: PaneOpenArgs[]; writes: { key: string; args: Record<string, unknown> }[]
-  prompts: string[]; logged: string[]; toasts: string[]
+  opened: PaneOpenArgs[]
+  writes: { key: string; args: Record<string, unknown> }[]
+  prompts: string[]
+  logged: string[]
+  toasts: string[]
   // Native notifications raised, and the names the session was given.
-  notified: { title?: string; text: string }[]; renamed: string[]
+  notified: { title?: string; text: string }[]
+  renamed: string[]
   // The model each model call asked for, in order.
   models: string[]
   // The review's agents: what was spawned, which ended (by id, the list's status), what
   // was stopped, and the types registered.
-  spawns: Spawn[]; ended: Record<string, string>; stopped: string[]; types: string[]; viewed: (string | undefined)[]
+  spawns: Spawn[]
+  ended: Record<string, string>
+  stopped: string[]
+  types: string[]
+  viewed: (string | undefined)[]
   // What the plugin wrote with $.fs.write, by path.
   files: Record<string, string>
   // The agent of a lens or a refuter slot, by its spawn name's tail (`lens-code-reviewer`, `refuter-1`).
@@ -81,10 +103,40 @@ export type World = {
 // answering `reason`. `head`: the PR's head commit on GitHub, HEAD when absent;
 // `unfetchable` fails its fetch. `reviewMd`: the
 // REVIEW.md at the merge base.
-export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>; holdModel?: { current?: Promise<unknown>; calls?: number }; model?: (prompt: string, model: string) => string | null; readOnly?: { current: boolean }; holdDiff?: { current?: Promise<unknown> }; github?: { callsUntilUp: number; reason?: 'failed' | 'auth' }; head?: { current: string; unfetchable?: boolean }; reviewMd?: string } = {}): World {
+export function world(
+  on: On,
+  opts: {
+    placed?: boolean
+    hold?: Promise<unknown>
+    holdModel?: { current?: Promise<unknown>; calls?: number }
+    model?: (prompt: string, model: string) => string | null
+    readOnly?: { current: boolean }
+    holdDiff?: { current?: Promise<unknown> }
+    github?: { callsUntilUp: number; reason?: 'failed' | 'auth' }
+    head?: { current: string; unfetchable?: boolean }
+    reviewMd?: string
+  } = {},
+): World {
   const w: World = {
-    opened: [], writes: [], prompts: [], logged: [], toasts: [], notified: [], renamed: [], models: [], spawns: [], ended: {}, stopped: [], types: [], viewed: [], files: {},
-    agent: (tail) => { const s = w.spawns.filter((x) => x.name.endsWith('-' + tail)).at(-1); if (!s) throw new Error('no agent ' + tail); return s.agentId },
+    opened: [],
+    writes: [],
+    prompts: [],
+    logged: [],
+    toasts: [],
+    notified: [],
+    renamed: [],
+    models: [],
+    spawns: [],
+    ended: {},
+    stopped: [],
+    types: [],
+    viewed: [],
+    files: {},
+    agent: (tail) => {
+      const s = w.spawns.filter((x) => x.name.endsWith('-' + tail)).at(-1)
+      if (!s) throw new Error('no agent ' + tail)
+      return s.agentId
+    },
   }
   on('process.run', async (_$, e) => {
     const line = e.argv.slice(1).join(' ')
@@ -99,11 +151,19 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
     if (opts.github && opts.github.callsUntilUp-- > 0) return { deny: `no connected MCP tool "${e.tool}" on a server named "${e.server}"` }
     const key = typeof e.args.method === 'string' ? `${e.tool}:${e.args.method}` : e.tool
     if (!(key in GITHUB)) throw new Error('unexpected tool ' + key)
-    if (WRITES.includes(key)) { w.writes.push({ key, args: e.args }); await opts.hold }
+    if (WRITES.includes(key)) {
+      w.writes.push({ key, args: e.args })
+      await opts.hold
+    }
     const answer = key === 'pull_request_read:get' && opts.head ? { ...(GITHUB[key] as object), head: { ref: 'feat/x', sha: opts.head.current } } : GITHUB[key]
     return { value: { content: [{ type: 'text' as const, text: JSON.stringify(answer) }], isError: false } }
   })
-  on('mcp.connect', async (_$, e) => ({ value: opts.github && opts.github.callsUntilUp > 0 ? { isConnected: false as const, reason: opts.github.reason ?? 'failed', message: 'the server needs sign-in' } : { isConnected: true as const, server: e.server } }))
+  on('mcp.connect', async (_$, e) => ({
+    value:
+      opts.github && opts.github.callsUntilUp > 0
+        ? { isConnected: false as const, reason: opts.github.reason ?? 'failed', message: 'the server needs sign-in' }
+        : { isConnected: true as const, server: e.server },
+  }))
   const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
   on('model.complete', async (_$, e) => {
     if (opts.holdModel) opts.holdModel.calls = (opts.holdModel.calls ?? 0) + 1
@@ -113,10 +173,16 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
     return { value: text === null ? { isAnswered: false as const, reason: 'empty-reply' as const, usage } : { isAnswered: true as const, text, usage } }
   })
   on('session.model', async () => ({ value: 'claude-test' }))
-  on('ui.view', async (_$, e) => { w.viewed.push(e.agentId); return { value: {} } })
+  on('ui.view', async (_$, e) => {
+    w.viewed.push(e.agentId)
+    return { value: {} }
+  })
   // The engine beneath the review's agents: types register, spawns start, the list says
   // which have ended, TaskStop is recorded.
-  on('agent.register', async (_$, e) => { w.types.push(e.name); return { value: { agent: 'pr-review-toolkit:' + e.name } } })
+  on('agent.register', async (_$, e) => {
+    w.types.push(e.name)
+    return { value: { agent: 'pr-review-toolkit:' + e.name } }
+  })
   on('agent.limits', async () => ({ value: { concurrent: 20, depth: 3, isBackgroundEnabled: true } }))
   on('agent.spawn', async (_$, e) => {
     const agentId = 'ag' + (w.spawns.length + 1)
@@ -125,11 +191,40 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
     w.spawns.push({ agentId, subagentType: String(raw.subagent_type ?? raw.subagentType), name: String(e.name ?? ''), prompt: e.prompt, cwd: e.cwd })
     return { model: 'claude-test', agentId }
   })
-  on('agent.list', async () => ({ value: w.spawns.map((s) => ({ id: s.agentId, name: s.name, type: s.subagentType, status: (w.ended[s.agentId] ?? 'running') as AgentStatus, description: '', kind: 'local_agent' as const, taskStatus: 'running' as const, label: '', startTime: 0, cwd: '/w', tokenCount: 0, tokenSamples: [], hasRow: false, usage: [{ ...usage, input_tokens: 100, output_tokens: 10, model: 'claude-test' }], cost: { usd: 0.01 } })) }))
-  on('tool.call', { tool: 'TaskStop' }, async (_$, e) => { const id = String((e as { task_id?: unknown }).task_id); w.stopped.push(id); w.ended[id] = 'killed'; return { result: { message: 'stopped' } } })
+  on('agent.list', async () => ({
+    value: w.spawns.map((s) => ({
+      id: s.agentId,
+      name: s.name,
+      type: s.subagentType,
+      status: (w.ended[s.agentId] ?? 'running') as AgentStatus,
+      description: '',
+      kind: 'local_agent' as const,
+      taskStatus: 'running' as const,
+      label: '',
+      startTime: 0,
+      cwd: '/w',
+      tokenCount: 0,
+      tokenSamples: [],
+      hasRow: false,
+      usage: [{ ...usage, input_tokens: 100, output_tokens: 10, model: 'claude-test' }],
+      cost: { usd: 0.01 },
+    })),
+  }))
+  on('tool.call', { tool: 'TaskStop' }, async (_$, e) => {
+    const id = String((e as { task_id?: unknown }).task_id)
+    w.stopped.push(id)
+    w.ended[id] = 'killed'
+    return { result: { message: 'stopped' } }
+  })
   // Files: what the plugin wrote (the data folder) reads back; anything else is a persona or the rules.
-  const refused = (path: unknown) => { if (opts.readOnly?.current && String(path).startsWith('/data/')) throw new Error('EROFS: ' + String(path)) }
-  on('fs.write', async (_$, e) => { refused(e.path); w.files[String(e.path)] = String(e.text); return { value: undefined } })
+  const refused = (path: unknown) => {
+    if (opts.readOnly?.current && String(path).startsWith('/data/')) throw new Error('EROFS: ' + String(path))
+  }
+  on('fs.write', async (_$, e) => {
+    refused(e.path)
+    w.files[String(e.path)] = String(e.text)
+    return { value: undefined }
+  })
   on('fs.read', async (_$, e) => {
     const p = String(e.path)
     if (p in w.files) return { value: w.files[p]! }
@@ -137,7 +232,11 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
     return { value: p.endsWith('drafting.md') ? 'DRAFTING RULES' : 'PERSONA ' + p.split('/').pop() }
   })
   on('fs.exists', async (_$, e) => ({ value: String(e.path) === '/w' || String(e.path) in w.files }))
-  on('fs.remove', async (_$, e) => { refused(e.path); delete w.files[String(e.path)]; return { value: undefined } })
+  on('fs.remove', async (_$, e) => {
+    refused(e.path)
+    delete w.files[String(e.path)]
+    return { value: undefined }
+  })
   on('process.hookEnv', async () => ({ value: { CLAUDE_PLUGIN_DATA: '/data', CLAUDE_CODE_SESSION_ID: 's1' } }))
   on('tool.register', async (_$, e) => ({ value: { tool: 'mcp__pr-review-toolkit__' + e.name } }))
   on('command.register', async (_$, e) => ({ value: { command: e.name } }))
@@ -147,13 +246,33 @@ export function world(on: On, opts: { placed?: boolean; hold?: Promise<unknown>;
   on('turn.complete', async (_$, e) => ({ text: e.answer }))
   on('ui.open', async (_$, e) => {
     w.opened.push(e)
-    return { value: opts.placed === false ? { isPlaced: false as const, reason: 'the terminal is 100 columns wide; an unasked pane needs 144' } : { isPlaced: true as const } }
+    return {
+      value:
+        opts.placed === false
+          ? { isPlaced: false as const, reason: 'the terminal is 100 columns wide; an unasked pane needs 144' }
+          : { isPlaced: true as const },
+    }
   })
-  on('prompt.submit', async (_$, e) => { w.prompts.push(e.text); return { text: e.text } })
-  on('ui.log', async (_$, e) => { if (e.to !== 'debug') w.logged.push(e.text); return { value: undefined } })
-  on('ui.toast', async (_$, e) => { w.toasts.push(e.text); return { value: undefined } })
-  on('ui.notify', async (_$, e) => { w.notified.push({ title: e.title, text: e.text }); return { value: { isSent: true as const, channel: 'terminal_bell' } } })
+  on('prompt.submit', async (_$, e) => {
+    w.prompts.push(e.text)
+    return { text: e.text }
+  })
+  on('ui.log', async (_$, e) => {
+    if (e.to !== 'debug') w.logged.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.toast', async (_$, e) => {
+    w.toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.notify', async (_$, e) => {
+    w.notified.push({ title: e.title, text: e.text })
+    return { value: { isSent: true as const, channel: 'terminal_bell' } }
+  })
   on('session.redact', async (_$, e) => ({ value: e.text }))
-  on('command.run', { command: 'rename' }, async (_$, e) => { w.renamed.push(e.args); return { text: '' } })
+  on('command.run', { command: 'rename' }, async (_$, e) => {
+    w.renamed.push(e.args)
+    return { text: '' }
+  })
   return w
 }

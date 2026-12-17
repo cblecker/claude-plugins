@@ -18,7 +18,13 @@ export const SHA_RE = /^[0-9a-f]{7,40}$/
 export const followUpLogin = (login: string, prAuthor: string): string =>
   login !== '' && login.toLowerCase() !== String(prAuthor || '').toLowerCase() ? login : ''
 
-export function detectFollowUp(threads: Thread[], reviews: Review[], login: string, prAuthor: string, preferCommit?: string): Omit<FollowUpContext, 'delta'> | null {
+export function detectFollowUp(
+  threads: Thread[],
+  reviews: Review[],
+  login: string,
+  prAuthor: string,
+  preferCommit?: string,
+): Omit<FollowUpContext, 'delta'> | null {
   const reviewer = followUpLogin(login, prAuthor)
   if (!reviewer) return null
 
@@ -35,9 +41,10 @@ export function detectFollowUp(threads: Thread[], reviews: Review[], login: stri
   // newest one at preferCommit, else the oldest, since later ones may be replies.
   const hasBody = (review: Review): boolean => typeof review.body === 'string' && review.body.trim() !== ''
   const substantive = myReviews.filter((review) => review.state !== 'COMMENTED' || hasBody(review))
-  const fallback = (): Review | null => myThreads.length === 0
-    ? null
-    : (preferCommit ? myReviews.find((review) => review.commitId === preferCommit) : undefined) || myReviews[myReviews.length - 1] || null
+  const fallback = (): Review | null =>
+    myThreads.length === 0
+      ? null
+      : (preferCommit ? myReviews.find((review) => review.commitId === preferCommit) : undefined) || myReviews[myReviews.length - 1] || null
   const lastReview = substantive[0] || fallback()
   // Summaries of the reviewer's reviews, oldest first. The verifier decides
   // which of their asks still apply; encoding GitHub's review-state rules here
@@ -56,9 +63,7 @@ export function detectFollowUp(threads: Thread[], reviews: Review[], login: stri
   if (myThreads.length === 0 && !lastReview) return null
 
   // commitId is remote data interpolated into git commands; accept only a commit SHA.
-  const reviewedCommit = lastReview && SHA_RE.test(String(lastReview.commitId || ''))
-    ? String(lastReview.commitId)
-    : ''
+  const reviewedCommit = lastReview && SHA_RE.test(String(lastReview.commitId || '')) ? String(lastReview.commitId) : ''
   return {
     reviewedCommit,
     reviewedAt: lastReview ? String(lastReview.submittedAt || '') : '',
@@ -76,8 +81,11 @@ const SIMPLE_ESCAPES: Record<string, string> = { a: '\x07', b: '\b', f: '\f', n:
 // come back one char per byte.
 function decodeBytes(bytes: number[]): string {
   if (bytes.length === 0) return ''
-  try { return decodeURIComponent(bytes.map((b) => `%${b.toString(16).padStart(2, '0')}`).join('')) }
-  catch { return String.fromCharCode(...bytes) }
+  try {
+    return decodeURIComponent(bytes.map((b) => `%${b.toString(16).padStart(2, '0')}`).join(''))
+  } catch {
+    return String.fromCharCode(...bytes)
+  }
 }
 
 // A path from a `+++ ` header: git C-quotes it (`"b/t\tab.go"`) when it holds
@@ -91,12 +99,24 @@ function headerPath(raw: string): string {
   let bytes: number[] = []
   for (let i = 0; i < inner.length; i++) {
     const ch = inner[i]!
-    if (ch !== '\\') { out += decodeBytes(bytes) + ch; bytes = []; continue }
+    if (ch !== '\\') {
+      out += decodeBytes(bytes) + ch
+      bytes = []
+      continue
+    }
     const octal = /^[0-7]{3}/.exec(inner.slice(i + 1))
-    if (octal) { bytes.push(parseInt(octal[0], 8)); i += 3; continue }
-    out += decodeBytes(bytes); bytes = []
+    if (octal) {
+      bytes.push(parseInt(octal[0], 8))
+      i += 3
+      continue
+    }
+    out += decodeBytes(bytes)
+    bytes = []
     const next = inner[i + 1]
-    if (next !== undefined) { out += SIMPLE_ESCAPES[next] ?? next; i++ }
+    if (next !== undefined) {
+      out += SIMPLE_ESCAPES[next] ?? next
+      i++
+    }
   }
   return out + decodeBytes(bytes)
 }
@@ -118,17 +138,30 @@ export function parseDeltaHunks(diff: string): FileHunks[] {
   for (const line of diff.split('\n')) {
     if (oldLeft > 0 || newLeft > 0) {
       const c = line[0]
-      if (c === '+') { newLeft--; continue }
-      if (c === '-') { oldLeft--; continue }
+      if (c === '+') {
+        newLeft--
+        continue
+      }
+      if (c === '-') {
+        oldLeft--
+        continue
+      }
       // git writes a blank context line as a single space; tolerate one whose
       // trailing space was stripped.
-      if (c === ' ' || c === undefined) { oldLeft--; newLeft--; continue }
+      if (c === ' ' || c === undefined) {
+        oldLeft--
+        newLeft--
+        continue
+      }
       if (c === '\\') continue
       // Not a body line after all (a miscounted or truncated hunk): read it as a header.
       oldLeft = 0
       newLeft = 0
     }
-    if (line.startsWith('diff --git ')) { cur = null; continue }
+    if (line.startsWith('diff --git ')) {
+      cur = null
+      continue
+    }
     if (line.startsWith('+++ ')) {
       const path = headerPath(line.slice(4))
       cur = path.startsWith('b/') ? { path: path.slice(2), hunks: [] } : null
@@ -169,10 +202,25 @@ export async function computeDelta(io: Io, root: string, reviewedCommit: string,
     if (anc.exitCode !== 0) return { available: false }
     const range = `${reviewedCommit}..${head}`
     const count = await io.run(['git', 'rev-list', '--count', range], opts)
-    const diff = await io.run([
-      'git', '-c', 'core.quotePath=false', '--literal-pathspecs', 'diff', '--no-color', '--no-ext-diff', '--no-textconv',
-      '--src-prefix=a/', '--dst-prefix=b/', '-U0', '--inter-hunk-context=5', range, '--',
-    ], opts)
+    const diff = await io.run(
+      [
+        'git',
+        '-c',
+        'core.quotePath=false',
+        '--literal-pathspecs',
+        'diff',
+        '--no-color',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--src-prefix=a/',
+        '--dst-prefix=b/',
+        '-U0',
+        '--inter-hunk-context=5',
+        range,
+        '--',
+      ],
+      opts,
+    )
     if (count.exitCode !== 0 || diff.exitCode !== 0) return { available: false }
     // The host keeps only the first 4 MiB of stdout; the rest of a cut diff is files that would read as unchanged.
     if (diff.truncated) return { available: false }
@@ -213,7 +261,10 @@ export async function deltaFiles(io: Io, root: string, baseline: string, head: s
     }
     if (!paths.length) return []
     // -z: raw paths, NUL-separated, never C-quoted.
-    const r = await io.run(['git', '-c', 'core.quotePath=false', '--literal-pathspecs', 'diff', '--name-only', '-z', '--no-renames', baseline, head, '--', ...paths], opts)
+    const r = await io.run(
+      ['git', '-c', 'core.quotePath=false', '--literal-pathspecs', 'diff', '--name-only', '-z', '--no-renames', baseline, head, '--', ...paths],
+      opts,
+    )
     if (r.exitCode !== 0 || r.truncated) return null
     const changed = new Set(String(r.stdout).split('\0').filter(Boolean))
     return paths.filter((p) => changed.has(p))

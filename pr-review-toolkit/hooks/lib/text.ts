@@ -7,7 +7,10 @@
 const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g
 const BIDI = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
 export function clean(value: unknown): string {
-  return String(value ?? '').replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(CONTROL, ' ').replace(BIDI, '')
+  return String(value ?? '')
+    .replace(/\r\n?|[\u2028\u2029]/g, '\n')
+    .replace(CONTROL, ' ')
+    .replace(BIDI, '')
 }
 
 // An error as text, whatever was thrown.
@@ -23,7 +26,11 @@ const ONE_LINE_MAX = 2000
 // Split rather than a /\s*\n\s*/ regex, which is quadratic on long runs of whitespace;
 // clean() has already made every line break a \n.
 export const oneLine = (value: unknown, max = ONE_LINE_MAX): string => {
-  const line = clean(value).split('\n').map((l) => l.trim()).filter(Boolean).join(' ')
+  const line = clean(value)
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join(' ')
   return line.length > max ? cutAt(line, max - 1) + '…' : line
 }
 
@@ -37,11 +44,13 @@ export function stripHtmlComments(text: unknown): string {
 // Only trailing whitespace and extra blank lines go: indentation carries
 // meaning in code samples, YAML, and nested lists.
 export function collapseWhitespace(text: string): string {
-  return text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+  return text
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
 }
 
 export function capText(text: string, limit: number, noun: string): string {
   if (text.length <= limit) return text
   return text.slice(0, limit) + ' [' + noun + ' truncated: ' + (text.length - limit) + ' more chars]'
 }
-

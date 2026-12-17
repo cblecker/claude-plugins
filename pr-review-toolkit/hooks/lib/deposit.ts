@@ -5,11 +5,19 @@ import type { RefutationEntry } from './validate'
 import type { CounterCheck } from './checks'
 import { cutAt } from './text'
 
-const lines = (q: string): string => q.split('\n').map((l) => l.trim()).filter(Boolean).join('\n')
+const lines = (q: string): string =>
+  q
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join('\n')
 // A counter-quote that is the finding's own quoted code, or part of it, shows nothing.
 function repeatsFinding(run: RunState, members: string[], cq: { path: string; quote: string }): boolean {
   const q = lines(cq.quote)
-  return members.some((m) => { const c = run.candidates[m]; return !!c?.quote && c.path === cq.path && lines(c.quote).includes(q) })
+  return members.some((m) => {
+    const c = run.candidates[m]
+    return !!c?.quote && c.path === cq.path && lines(c.quote).includes(q)
+  })
 }
 
 // Deposits: what an agent of the run reports through its deposit tool, matched to its
@@ -110,7 +118,12 @@ export function applyVerdicts(run: RunState | null, agentId: string | undefined,
 // A refuter's verdicts, with each counter-quote's check (`counterChecks`, by group id, run
 // by the engine against the head before this update). A refutation whose counter-quote
 // was not found is contested: a refuter's word alone never routes a finding down.
-export function applyRefutations(run: RunState | null, agentId: string | undefined, entries: RefutationEntry[], counterChecks: Record<string, CounterCheck>): Out {
+export function applyRefutations(
+  run: RunState | null,
+  agentId: string | undefined,
+  entries: RefutationEntry[],
+  counterChecks: Record<string, CounterCheck>,
+): Out {
   const hit = slotOf(run, agentId)
   if (!run || !hit) return { answer: unknownAgent(run), run, added: [] }
   const [key, slot] = hit
@@ -124,12 +137,16 @@ export function applyRefutations(run: RunState | null, agentId: string | undefin
     if (!e || !slot.groupIds?.includes(g.id)) return g
     // A counter-quote that only repeats the finding's own quoted code grounds nothing.
     const check = e.counterQuote && !repeatsFinding(run, g.members, e.counterQuote) ? counterChecks[g.id] : undefined
-    const counterCheck: QuoteCheck | undefined = e.counterQuote ? check?.quote ?? (check ? 'unread' : 'missing') : undefined
+    const counterCheck: QuoteCheck | undefined = e.counterQuote ? (check?.quote ?? (check ? 'unread' : 'missing')) : undefined
     const grounded = counterCheck === 'ok' || counterCheck === 'moved'
     const counterQuote = e.counterQuote && counterCheck === 'moved' && check ? { ...e.counterQuote, line: check.line } : e.counterQuote
     const refutation: Refutation = {
-      verdict: e.verdict === 'refuted' && !grounded ? 'contested' : e.verdict, reasoning: e.reasoning, severity: e.severity, introducedByPr: e.introducedByPr,
-      ...(counterQuote ? { counterQuote, counterCheck } : {}), ...(e.tightenedClaim ? { tightenedClaim: e.tightenedClaim } : {}),
+      verdict: e.verdict === 'refuted' && !grounded ? 'contested' : e.verdict,
+      reasoning: e.reasoning,
+      severity: e.severity,
+      introducedByPr: e.introducedByPr,
+      ...(counterQuote ? { counterQuote, counterCheck } : {}),
+      ...(e.tightenedClaim ? { tightenedClaim: e.tightenedClaim } : {}),
     }
     // The challenge settles when the refuter's run ends (machine.ts), not here.
     return { ...g, refutation }

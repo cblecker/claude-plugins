@@ -22,7 +22,10 @@ export function runNotice(before: RunState | null, after: RunState | null): RunN
   if (made && after.stage === 'board' && after.board) {
     const b = after.board
     const critical = b.recommendedToPost.filter((i) => i.severity === 'critical').length
-    return { ...base, text: `Review ready: ${b.recommendedToPost.length} recommended${critical ? ` (${critical} critical)` : ''}, ${b.discussionOnly.length} other` }
+    return {
+      ...base,
+      text: `Review ready: ${b.recommendedToPost.length} recommended${critical ? ` (${critical} critical)` : ''}, ${b.discussionOnly.length} other`,
+    }
   }
   if (made && after.stage === 'failed' && after.error !== CANCELLED) return { ...base, text: `Review failed: ${oneLine(after.error ?? 'unknown error', 300)}` }
   if (before.stage === 'posting' && after.stage !== 'posting') return { ...base, text: after.error ? oneLine(after.error, 300) : 'Review posted' }

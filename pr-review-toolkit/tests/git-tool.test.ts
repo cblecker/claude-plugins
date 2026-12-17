@@ -18,7 +18,15 @@ test('allows read-only subcommands with the usual revision, format and path synt
 })
 
 test('refuses other subcommands, and rev-list and merge-base outside their one form', () => {
-  for (const args of [['push', 'origin'], ['commit', '-m', 'x'], ['status'], ['-C', 'x', 'log'], ['-c', 'alias.x=!sh', 'x'], ['rev-list', 'a..b'], ['merge-base', 'a', 'b']]) {
+  for (const args of [
+    ['push', 'origin'],
+    ['commit', '-m', 'x'],
+    ['status'],
+    ['-C', 'x', 'log'],
+    ['-c', 'alias.x=!sh', 'x'],
+    ['rev-list', 'a..b'],
+    ['merge-base', 'a', 'b'],
+  ]) {
     expect(gitArgsError(args)).toMatch(/^rejected: /)
   }
   for (const bad of [undefined, 'log', [], [1], ['log', 2]]) expect(gitArgsError(bad)).toMatch(/^rejected: args is/)
@@ -26,26 +34,61 @@ test('refuses other subcommands, and rev-list and merge-base outside their one f
 
 test('refuses options that write a file, read outside the checkout, or run another program', () => {
   const refused = [
-    ['diff', '--output=README.md'], ['diff', '--outpu=x'], ['diff', '--output-indicator-new=+'],
-    ['diff', '--no-index', '/dev/null', '/etc/hosts'], ['diff', '/etc/hosts'], ['diff', '~/.aws/credentials'],
-    ['diff', '../../etc/hosts'], ['diff', 'a/../../b'], ['diff', '..'], ['diff', '-S../x'],
-    ['blame', '--contents=/etc/hosts', 'f'], ['blame', '--cont=README.md', 'f'], ['blame', '-S', 'revs', 'f'], ['blame', '-wSl', 'f'],
-    ['blame', '--ignore-revs-file=x', 'f'], ['diff', '-O/etc/hosts'], ['diff', '-pOorder.txt'], ['diff', '--orderfile=o'],
-    ['log', '--show-sig'], ['log', '--format=%G? %h'], ['log', '--help'], ['log', '-h'], ['log', '--format=/etc/hosts'],
-    ['diff', '--ext-diff'], ['diff', '--textconv'], ['log', 'x\nrm'],
+    ['diff', '--output=README.md'],
+    ['diff', '--outpu=x'],
+    ['diff', '--output-indicator-new=+'],
+    ['diff', '--no-index', '/dev/null', '/etc/hosts'],
+    ['diff', '/etc/hosts'],
+    ['diff', '~/.aws/credentials'],
+    ['diff', '../../etc/hosts'],
+    ['diff', 'a/../../b'],
+    ['diff', '..'],
+    ['diff', '-S../x'],
+    ['blame', '--contents=/etc/hosts', 'f'],
+    ['blame', '--cont=README.md', 'f'],
+    ['blame', '-S', 'revs', 'f'],
+    ['blame', '-wSl', 'f'],
+    ['blame', '--ignore-revs-file=x', 'f'],
+    ['diff', '-O/etc/hosts'],
+    ['diff', '-pOorder.txt'],
+    ['diff', '--orderfile=o'],
+    ['log', '--show-sig'],
+    ['log', '--format=%G? %h'],
+    ['log', '--help'],
+    ['log', '-h'],
+    ['log', '--format=/etc/hosts'],
+    ['diff', '--ext-diff'],
+    ['diff', '--textconv'],
+    ['log', 'x\nrm'],
   ]
   for (const args of refused) expect([args, gitArgsError(args)]).toEqual([args, expect.stringMatching(/^rejected: /)])
 })
 
 const io = (stdout: string, exitCode = 0, seen: string[][] = []): Io => ({
-  run: async (argv) => { seen.push(argv); return { exitCode, stdout, stderr: 'boom', truncated: false } },
-  mcp: async () => ({}), complete: async () => ({ isAnswered: false, text: '' }),
+  run: async (argv) => {
+    seen.push(argv)
+    return { exitCode, stdout, stderr: 'boom', truncated: false }
+  },
+  mcp: async () => ({}),
+  complete: async () => ({ isAnswered: false, text: '' }),
 })
 
 test('runs git in the checkout with external programs and pathspec magic off, and caps the output', async () => {
   const seen: string[][] = []
   expect(await runGitTool(io('diff text', 0, seen), '/w', ['diff', 'a', 'b', '--', ':(literal)foo.ts'])).toBe('diff text')
-  expect(seen[0]).toEqual(['git', '-c', 'core.quotePath=false', '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', 'a', 'b', '--', ':(literal)foo.ts'])
+  expect(seen[0]).toEqual([
+    'git',
+    '-c',
+    'core.quotePath=false',
+    '--literal-pathspecs',
+    'diff',
+    '--no-ext-diff',
+    '--no-textconv',
+    'a',
+    'b',
+    '--',
+    ':(literal)foo.ts',
+  ])
   expect(await runGitTool(io('', 0, seen), '/w', ['blame', 'f'])).toBe('(no output)')
   expect(seen[1]).toEqual(['git', '-c', 'core.quotePath=false', '--literal-pathspecs', 'blame', '--no-textconv', 'f'])
   const long = await runGitTool(io('x'.repeat(GIT_OUTPUT_MAX + 5)), '/w', ['log'])

@@ -33,10 +33,26 @@ export function inDiff(hunks: Hunks, line: number): boolean {
 export async function pathHunks(io: Io, run: Pick<RunState, 'mergeBase' | 'pr' | 'checkoutPath'>, path: string): Promise<Hunks | null> {
   if (!SHA_RE.test(run.mergeBase) || !SHA_RE.test(run.pr.headSha)) return null
   try {
-    const r = await io.run([
-      'git', '-c', 'core.quotePath=false', '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '--no-color',
-      '--src-prefix=a/', '--dst-prefix=b/', '-U3', '--inter-hunk-context=0', `${run.mergeBase}..${run.pr.headSha}`, '--', path,
-    ], { cwd: run.checkoutPath, timeoutMs: GIT_TIMEOUT_MS })
+    const r = await io.run(
+      [
+        'git',
+        '-c',
+        'core.quotePath=false',
+        '--literal-pathspecs',
+        'diff',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--no-color',
+        '--src-prefix=a/',
+        '--dst-prefix=b/',
+        '-U3',
+        '--inter-hunk-context=0',
+        `${run.mergeBase}..${run.pr.headSha}`,
+        '--',
+        path,
+      ],
+      { cwd: run.checkoutPath, timeoutMs: GIT_TIMEOUT_MS },
+    )
     if (r.exitCode !== 0 || r.truncated) return null
     // A file the diff does not touch has no hunks: every line is outside it.
     return parseDeltaHunks(String(r.stdout)).find((f) => f.path === path)?.hunks ?? []
@@ -59,7 +75,11 @@ async function draftHunks(io: Io, run: RunState, drafts: Draft[]): Promise<Hunks
   const paths = [...new Set([...linePaths, ...threadPaths])]
   // Paths are model text: a null-prototype map cannot be confused by `__proto__`.
   const out: HunksByPath = Object.create(null)
-  await Promise.all(paths.map(async (path) => { out[path] = await pathHunks(io, run, path) }))
+  await Promise.all(
+    paths.map(async (path) => {
+      out[path] = await pathHunks(io, run, path)
+    }),
+  )
   return out
 }
 
@@ -77,9 +97,10 @@ function replyThread(run: RunState, covers: string[], commentId: number): Pick<P
   for (const id of covers) {
     const item = selectedItem(run, id)
     if (!item || replyTarget(item) !== commentId) continue
-    const t = 'ask' in item
-      ? { path: item.path, line: item.line, isResolved: item.isResolved }
-      : { path: item.existingReviewOverlap?.threadPath, line: item.existingReviewOverlap?.threadLine, isResolved: item.existingReviewOverlap?.isResolved }
+    const t =
+      'ask' in item
+        ? { path: item.path, line: item.line, isResolved: item.isResolved }
+        : { path: item.existingReviewOverlap?.threadPath, line: item.existingReviewOverlap?.threadLine, isResolved: item.existingReviewOverlap?.isResolved }
     if (t.path) out.threadPath = t.path
     if (t.line !== undefined) out.threadLine = t.line
     if (t.isResolved !== undefined) out.isResolved = t.isResolved
@@ -136,7 +157,10 @@ export function planPosting(run: RunState, drafts: Draft[], hunksByPath: HunksBy
   }
   for (const d of drafts) {
     const covers = [d.id, ...(d.alsoCovers ?? [])]
-    if (covers.some((id) => posted.has(id))) { plan.alreadyPosted.push(...covers); continue }
+    if (covers.some((id) => posted.has(id))) {
+      plan.alreadyPosted.push(...covers)
+      continue
+    }
     if (d.kind === 'reply' && d.commentId !== undefined) {
       const thread = replyThread(run, covers, d.commentId)
       if (thread.isResolved !== true || onThread.has(d.id)) {
@@ -149,11 +173,18 @@ export function planPosting(run: RunState, drafts: Draft[], hunksByPath: HunksBy
       const text = `${url ? `Following up on [a resolved thread](${url})` : 'Following up on a resolved thread'}:\n\n${d.body.trim()}`
       const at = headAnchor(run, covers)
       if (at) anchor(d.id, covers, at.path, at.line, text)
-      else if (thread.threadPath && hunksOf(thread.threadPath)?.length) plan.lineComments.push({ id: d.id, covers, path: thread.threadPath, body: text, subject: 'file' })
-      else { body.push(text); plan.bodyCovers.push(...covers) }
+      else if (thread.threadPath && hunksOf(thread.threadPath)?.length)
+        plan.lineComments.push({ id: d.id, covers, path: thread.threadPath, body: text, subject: 'file' })
+      else {
+        body.push(text)
+        plan.bodyCovers.push(...covers)
+      }
       continue
     }
-    if (d.kind === 'line' && d.path && d.line) { anchor(d.id, covers, d.path, d.line, d.body); continue }
+    if (d.kind === 'line' && d.path && d.line) {
+      anchor(d.id, covers, d.path, d.line, d.body)
+      continue
+    }
     body.push(d.body.trim())
     plan.bodyCovers.push(...covers)
   }
@@ -221,7 +252,9 @@ export function postPastBlocker(run: RunState): string | null {
   if ('unread' in moved) return `The new commits could not be read (${moved.unread}).`
   if (moved.rewritten) return 'The reviewed commit is no longer in the branch. Check out the new head and run /review-pr again.'
   const files = [...new Set(run.plan?.lineComments.map((c) => c.path))].filter((path) => moved.changed.includes(path))
-  return files.length ? `The new commits changed ${files.join(', ')}, so comments there would land on the wrong lines. Ask Claude to draft them as review-body comments, or check out the new head and run /review-pr again.` : null
+  return files.length
+    ? `The new commits changed ${files.join(', ')}, so comments there would land on the wrong lines. Ask Claude to draft them as review-body comments, or check out the new head and run /review-pr again.`
+    : null
 }
 
 // Why the post button is off (empty when posting may start). Posting starts only from
@@ -232,7 +265,8 @@ export function postingBlockers(run: RunState | null): string[] {
   if (run.stage === 'done') return ['Posting finished; see the result above.']
   if (run.stage !== 'preview') return ['Posting starts from the preview.']
   if (run.readOnly) return [run.readOnly]
-  if (run.headMoved && (run.postPast !== run.headMoved.sha || postPastBlocker(run))) return ['The PR head moved since this review; see the warning in the preview.']
+  if (run.headMoved && (run.postPast !== run.headMoved.sha || postPastBlocker(run)))
+    return ['The PR head moved since this review; see the warning in the preview.']
   return planBlockers(run)
 }
 
@@ -268,7 +302,14 @@ export function finishPosting(run: RunState | null, claimed: RunState, out: Post
   const selected = run.selected.filter((id) => !out.posted.includes(id))
   if (run.stage !== 'posting') return { ...run, posted, selected }
   const { error: _lastError, ...rest } = run
-  return { ...rest, posted, selected, stage: out.finished ? 'done' : 'preview', ...(out.error ? { error: out.error } : {}), ...(out.headMoved ? { headMoved: out.headMoved } : {}) }
+  return {
+    ...rest,
+    posted,
+    selected,
+    stage: out.finished ? 'done' : 'preview',
+    ...(out.error ? { error: out.error } : {}),
+    ...(out.headMoved ? { headMoved: out.headMoved } : {}),
+  }
 }
 
 // A 4xx refusal in an error text: GitHub validated the request and turned it down. URLs
@@ -286,7 +327,11 @@ export function isRefusal(text: string): boolean {
 type Write = { ok: true } | { ok: false; refused: boolean; why: string }
 async function write(io: Io, tool: string, args: Record<string, unknown>): Promise<Write> {
   let r: McpResult
-  try { r = await io.mcp(tool, args) } catch (e) { return { ok: false, refused: false, why: errorMessage(e) } }
+  try {
+    r = await io.mcp(tool, args)
+  } catch (e) {
+    return { ok: false, refused: false, why: errorMessage(e) }
+  }
   if (!r?.isError) return { ok: true }
   const why = r.content?.find((c) => typeof c?.text === 'string')?.text || `${tool} failed`
   return { ok: false, refused: isRefusal(why), why }
@@ -294,7 +339,8 @@ async function write(io: Io, tool: string, args: Record<string, unknown>): Promi
 
 const ids = (covers: string[]): string => covers.join(', ')
 // The thread a reply goes to, as the preview and the posting log name it.
-export const replyThreadText = (r: PlannedReply): string => (r.threadPath ? `the thread on ${r.threadPath}${r.threadLine ? `:${r.threadLine}` : ''}` : `comment ${r.commentId}`)
+export const replyThreadText = (r: PlannedReply): string =>
+  r.threadPath ? `the thread on ${r.threadPath}${r.threadLine ? `:${r.threadLine}` : ''}` : `comment ${r.commentId}`
 
 // Post run.plan exactly: re-read the PR and stop if its head is neither the reviewed commit
 // nor the one the person chose to post past; post the replies,
@@ -316,10 +362,14 @@ export async function postReview(io: Io, run: RunState): Promise<PostResult> {
   const where = { owner: run.pr.owner, repo: run.pr.repo, pullNumber: run.pr.number }
   const head = run.pr.headSha
 
-  const sofar = (): string => repliesPosted.length
-    ? `Posted before the stop: the ${repliesPosted.length === 1 ? 'reply' : 'replies'} for ${repliesPosted.map((r) => ids(r.covers)).join('; ')}.`
-    : 'Nothing was posted.'
-  const stop = (error: string, finished = false): PostResult => { log.push(error); return { posted, error, log, finished } }
+  const sofar = (): string =>
+    repliesPosted.length
+      ? `Posted before the stop: the ${repliesPosted.length === 1 ? 'reply' : 'replies'} for ${repliesPosted.map((r) => ids(r.covers)).join('; ')}.`
+      : 'Nothing was posted.'
+  const stop = (error: string, finished = false): PostResult => {
+    log.push(error)
+    return { posted, error, log, finished }
+  }
 
   let current: string
   try {
@@ -328,10 +378,17 @@ export async function postReview(io: Io, run: RunState): Promise<PostResult> {
     return stop(`Could not re-read ${run.handle} before posting: ${errorMessage(e)}. Nothing was posted.`)
   }
   if (current !== head && current !== run.postPast) return { ...stop(MOVED_HEAD), headMoved: await movedTo(io, run, current) }
-  log.push(current === head ? `${run.handle} is still at ${head.slice(0, 7)}.` : `${run.handle} is at ${current.slice(0, 7)}; posting on the reviewed commit ${head.slice(0, 7)}, as chosen.`)
+  log.push(
+    current === head
+      ? `${run.handle} is still at ${head.slice(0, 7)}.`
+      : `${run.handle} is at ${current.slice(0, 7)}; posting on the reviewed commit ${head.slice(0, 7)}, as chosen.`,
+  )
 
   for (const reply of plan.replies) {
-    if (reply.covers.some((id) => run.posted.includes(id))) { log.push(`Skipped the reply for ${ids(reply.covers)}: already posted.`); continue }
+    if (reply.covers.some((id) => run.posted.includes(id))) {
+      log.push(`Skipped the reply for ${ids(reply.covers)}: already posted.`)
+      continue
+    }
     const w = await write(io, 'add_reply_to_pull_request_comment', { ...where, commentId: reply.commentId, body: reply.body })
     if (w.ok) {
       posted.push(...reply.covers)
@@ -343,7 +400,9 @@ export async function postReview(io: Io, run: RunState): Promise<PostResult> {
       // It may have posted: it counts as posted, so it is never sent twice.
       const before = sofar()
       posted.push(...reply.covers)
-      return stop(`Posting stopped: GitHub did not confirm the reply for ${ids(reply.covers)} on ${replyThreadText(reply)} (${w.why}). It may have posted; check that thread. It will not be sent again. ${before} No review was submitted.`)
+      return stop(
+        `Posting stopped: GitHub did not confirm the reply for ${ids(reply.covers)} on ${replyThreadText(reply)} (${w.why}). It may have posted; check that thread. It will not be sent again. ${before} No review was submitted.`,
+      )
     }
     return stop(`Posting stopped: the reply for ${ids(reply.covers)} on ${replyThreadText(reply)} failed: ${w.why}. ${sofar()} No review was submitted.`)
   }
@@ -355,7 +414,10 @@ export async function postReview(io: Io, run: RunState): Promise<PostResult> {
   // Deletes the pending review this call created; says how that went.
   const abandon = async (): Promise<{ deleted: boolean; note: string }> => {
     const d = await write(io, 'pull_request_review_write', { method: 'delete_pending', ...where })
-    if (d.ok) { log.push('Deleted the pending review.'); return { deleted: true, note: 'The pending review was deleted.' } }
+    if (d.ok) {
+      log.push('Deleted the pending review.')
+      return { deleted: true, note: 'The pending review was deleted.' }
+    }
     log.push(`Could not delete the pending review: ${d.why}.`)
     return { deleted: false, note: `The pending review could not be deleted (${d.why}); delete it on GitHub.` }
   }
@@ -363,7 +425,9 @@ export async function postReview(io: Io, run: RunState): Promise<PostResult> {
   if (plan.lineComments.length) {
     const created = await write(io, 'pull_request_review_write', { method: 'create', ...where, commitID: head })
     if (!created.ok) {
-      return stop(`Posting stopped: creating the pending review failed: ${created.why}. ${sofar()} No review was submitted; if GitHub shows a pending review of yours on this PR, submit or delete it there before posting again.`)
+      return stop(
+        `Posting stopped: creating the pending review failed: ${created.why}. ${sofar()} No review was submitted; if GitHub shows a pending review of yours on this PR, submit or delete it there before posting again.`,
+      )
     }
     log.push(`Started a pending review on ${head.slice(0, 7)}.`)
     for (const c of plan.lineComments) {
@@ -394,7 +458,10 @@ export async function postReview(io: Io, run: RunState): Promise<PostResult> {
       const { deleted, note } = await abandon()
       if (!deleted) {
         posted.push(...covers)
-        return stop(`Posting stopped: submitting the review failed (${submitted.why}) and the pending review could not be deleted, so the review may have been submitted; check the PR. It will not be sent again. ${sofar()}`, true)
+        return stop(
+          `Posting stopped: submitting the review failed (${submitted.why}) and the pending review could not be deleted, so the review may have been submitted; check the PR. It will not be sent again. ${sofar()}`,
+          true,
+        )
       }
       return stop(`Posting stopped: submitting the review failed: ${submitted.why}. ${note} ${sofar()} No review was submitted.`)
     }
@@ -403,7 +470,10 @@ export async function postReview(io: Io, run: RunState): Promise<PostResult> {
     if (!created.ok) {
       if (!created.refused) {
         posted.push(...covers)
-        return stop(`Posting stopped: GitHub did not confirm the review submission (${created.why}), so the review may have been submitted; check the PR. It will not be sent again. ${sofar()}`, true)
+        return stop(
+          `Posting stopped: GitHub did not confirm the review submission (${created.why}), so the review may have been submitted; check the PR. It will not be sent again. ${sofar()}`,
+          true,
+        )
       }
       return stop(`Posting stopped: GitHub refused the review: ${created.why}. ${sofar()} No review was submitted.`)
     }

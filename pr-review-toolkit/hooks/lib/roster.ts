@@ -10,7 +10,11 @@ export const ROSTER: readonly RosterLens[] = [
   { name: 'pr-test-analyzer', runsWhen: 'Functional code changed that should have corresponding tests.', effort: 'medium' },
   { name: 'comment-analyzer', runsWhen: 'Changes touch docs files, or add or modify comments or docstrings.', effort: 'medium' },
   { name: 'type-design-analyzer', runsWhen: 'Changes introduce or modify type definitions in typed languages.', effort: 'medium' },
-  { name: 'security-reviewer', runsWhen: 'Changes touch auth, crypto, tokens, credentials, input handling at trust boundaries, or other security-sensitive code.', effort: 'medium' },
+  {
+    name: 'security-reviewer',
+    runsWhen: 'Changes touch auth, crypto, tokens, credentials, input handling at trust boundaries, or other security-sensitive code.',
+    effort: 'medium',
+  },
   { name: 'api-compat-reviewer', runsWhen: 'Changes touch public APIs, exports, schemas, or client-facing interfaces.', effort: 'medium' },
   { name: 'concurrency-reviewer', runsWhen: 'Changes touch mutexes, locks, channels, goroutines, async, or parallel code.', effort: 'medium' },
 ]

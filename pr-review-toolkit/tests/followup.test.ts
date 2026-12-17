@@ -4,9 +4,16 @@ import type { Io, ProcResult } from '../hooks/lib/io'
 import type { Review, Thread } from '../hooks/lib/types'
 
 const thread = (over: Partial<Thread> = {}): Thread => ({ id: 't1', path: 'a.go', line: 3, author: 'me', body: 'ask', replies: [], ...over })
-const review = (over: Partial<Review> = {}): Review => ({ author: 'me', state: 'COMMENTED', commitId: 'aaaaaaa', submittedAt: '2026-01-01T00:00:00Z', body: '', ...over })
+const review = (over: Partial<Review> = {}): Review => ({
+  author: 'me',
+  state: 'COMMENTED',
+  commitId: 'aaaaaaa',
+  submittedAt: '2026-01-01T00:00:00Z',
+  body: '',
+  ...over,
+})
 
-test('no follow-up on the reviewer\'s own PR or without a login', () => {
+test("no follow-up on the reviewer's own PR or without a login", () => {
   expect(detectFollowUp([], [], 'me', 'me')).toBe(null)
   expect(detectFollowUp([], [], '', 'them')).toBe(null)
   // Own-PR threads and reviews are author notes: still no follow-up, whatever the case.
@@ -75,10 +82,7 @@ test('empty COMMENTED reviews from thread replies do not move the baseline', () 
 
 test('an inline-only COMMENTED review is the baseline when the reviewer has threads and nothing more substantive exists', () => {
   // An inline-only review at ccccccc, then a thread reply at ddddddd.
-  const reviews = [
-    review({ commitId: 'ccccccc', submittedAt: '2026-01-01T00:00:00Z' }),
-    review({ commitId: 'ddddddd', submittedAt: '2026-01-02T00:00:00Z' }),
-  ]
+  const reviews = [review({ commitId: 'ccccccc', submittedAt: '2026-01-01T00:00:00Z' }), review({ commitId: 'ddddddd', submittedAt: '2026-01-02T00:00:00Z' })]
   expect(detectFollowUp([], reviews, 'me', 'them')).toBe(null)
   const f = detectFollowUp([thread()], reviews, 'me', 'them')!
   expect(f.reviewedCommit).toBe('ccccccc')
@@ -126,24 +130,68 @@ test('review summaries run oldest first and keep bodyless decisions as state mar
 
 test('parses -U0 hunks into head line ranges', () => {
   const d = 'diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -3,0 +4,2 @@\n+a\n+b\n@@ -9 +11,0 @@\n-c\n'
-  expect(parseDeltaHunks(d)).toEqual([{ path: 'x.go', hunks: [[4, 5], [11, 11]] }])
+  expect(parseDeltaHunks(d)).toEqual([
+    {
+      path: 'x.go',
+      hunks: [
+        [4, 5],
+        [11, 11],
+      ],
+    },
+  ])
 })
 
 test('parses hunks with any amount of context', () => {
   const d = [
-    'diff --git a/x.go b/x.go', 'index 1..2 100644', '--- a/x.go', '+++ b/x.go',
-    '@@ -1,5 +1,6 @@ func main() {', ' a', ' b', ' c', '+new', ' d', ' e',
-    '@@ -20,4 +21,3 @@', ' f', '-gone', ' g', ' h',
+    'diff --git a/x.go b/x.go',
+    'index 1..2 100644',
+    '--- a/x.go',
+    '+++ b/x.go',
+    '@@ -1,5 +1,6 @@ func main() {',
+    ' a',
+    ' b',
+    ' c',
+    '+new',
+    ' d',
+    ' e',
+    '@@ -20,4 +21,3 @@',
+    ' f',
+    '-gone',
+    ' g',
+    ' h',
     '',
   ].join('\n')
-  expect(parseDeltaHunks(d)).toEqual([{ path: 'x.go', hunks: [[1, 6], [21, 23]] }])
+  expect(parseDeltaHunks(d)).toEqual([
+    {
+      path: 'x.go',
+      hunks: [
+        [1, 6],
+        [21, 23],
+      ],
+    },
+  ])
 })
 
 test('a deleted file makes no entry and its hunks never land on a neighbour', () => {
   const d = [
-    'diff --git a/a.go b/a.go', '--- a/a.go', '+++ b/a.go', '@@ -1 +1 @@', '-x', '+y',
-    'diff --git a/gone.go b/gone.go', 'deleted file mode 100644', '--- a/gone.go', '+++ /dev/null', '@@ -1,2 +0,0 @@', '-one', '-two',
-    'diff --git a/b.go b/b.go', '--- a/b.go', '+++ b/b.go', '@@ -5,0 +6 @@', '+z',
+    'diff --git a/a.go b/a.go',
+    '--- a/a.go',
+    '+++ b/a.go',
+    '@@ -1 +1 @@',
+    '-x',
+    '+y',
+    'diff --git a/gone.go b/gone.go',
+    'deleted file mode 100644',
+    '--- a/gone.go',
+    '+++ /dev/null',
+    '@@ -1,2 +0,0 @@',
+    '-one',
+    '-two',
+    'diff --git a/b.go b/b.go',
+    '--- a/b.go',
+    '+++ b/b.go',
+    '@@ -5,0 +6 @@',
+    '+z',
     '',
   ].join('\n')
   expect(parseDeltaHunks(d)).toEqual([
@@ -159,9 +207,20 @@ test('a new file gets one hunk under its path', () => {
 
 test('hunk body lines that look like headers are content, not a new file', () => {
   const d = [
-    'diff --git a/p.patch b/p.patch', '--- a/p.patch', '+++ b/p.patch',
-    '@@ -1,2 +1,4 @@', ' ctx', '+++ b/evil.go', '+@@ -9 +99 @@', ' ctx2',
-    'diff --git a/q.go b/q.go', '--- a/q.go', '+++ b/q.go', '@@ -7 +7 @@', '-a', '+b',
+    'diff --git a/p.patch b/p.patch',
+    '--- a/p.patch',
+    '+++ b/p.patch',
+    '@@ -1,2 +1,4 @@',
+    ' ctx',
+    '+++ b/evil.go',
+    '+@@ -9 +99 @@',
+    ' ctx2',
+    'diff --git a/q.go b/q.go',
+    '--- a/q.go',
+    '+++ b/q.go',
+    '@@ -7 +7 @@',
+    '-a',
+    '+b',
     '',
   ].join('\n')
   expect(parseDeltaHunks(d)).toEqual([
@@ -172,15 +231,43 @@ test('hunk body lines that look like headers are content, not a new file', () =>
 
 test('keeps going past "\\ No newline at end of file" markers', () => {
   const d = 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n@@ -9 +9 @@\n-c\n+d\n'
-  expect(parseDeltaHunks(d)).toEqual([{ path: 'x', hunks: [[1, 1], [9, 9]] }])
+  expect(parseDeltaHunks(d)).toEqual([
+    {
+      path: 'x',
+      hunks: [
+        [1, 1],
+        [9, 9],
+      ],
+    },
+  ])
 })
 
 test('paths with spaces (git adds a trailing tab) and quoted paths decode to the real path', () => {
   const d = [
-    'diff --git a/my file.go b/my file.go', '--- a/my file.go\t', '+++ b/my file.go\t', '@@ -1 +1 @@', '-a', '+b',
-    'diff --git "a/t\\tab.go" "b/t\\tab.go"', '--- "a/t\\tab.go"', '+++ "b/t\\tab.go"', '@@ -2 +2 @@', '-a', '+b',
-    'diff --git "a/q\\"uo\\\\te.go" "b/q\\"uo\\\\te.go"', '--- "a/q\\"uo\\\\te.go"', '+++ "b/q\\"uo\\\\te.go"', '@@ -3 +3 @@', '-a', '+b',
-    'diff --git "a/\\303\\251.go" "b/\\303\\251.go"', '--- "a/\\303\\251.go"', '+++ "b/\\303\\251.go"', '@@ -4 +4 @@', '-a', '+b',
+    'diff --git a/my file.go b/my file.go',
+    '--- a/my file.go\t',
+    '+++ b/my file.go\t',
+    '@@ -1 +1 @@',
+    '-a',
+    '+b',
+    'diff --git "a/t\\tab.go" "b/t\\tab.go"',
+    '--- "a/t\\tab.go"',
+    '+++ "b/t\\tab.go"',
+    '@@ -2 +2 @@',
+    '-a',
+    '+b',
+    'diff --git "a/q\\"uo\\\\te.go" "b/q\\"uo\\\\te.go"',
+    '--- "a/q\\"uo\\\\te.go"',
+    '+++ "b/q\\"uo\\\\te.go"',
+    '@@ -3 +3 @@',
+    '-a',
+    '+b',
+    'diff --git "a/\\303\\251.go" "b/\\303\\251.go"',
+    '--- "a/\\303\\251.go"',
+    '+++ "b/\\303\\251.go"',
+    '@@ -4 +4 @@',
+    '-a',
+    '+b',
     '',
   ].join('\n')
   expect(parseDeltaHunks(d).map((f) => f.path)).toEqual(['my file.go', 't\tab.go', 'q"uo\\te.go', 'é.go'])
@@ -204,8 +291,12 @@ function gitIo(answers: { ancestor?: ProcResult; count?: ProcResult; diff?: Proc
       if (argv.includes('diff')) return answers.diff ?? ok('')
       throw new Error(`unexpected command: ${argv.join(' ')}`)
     },
-    mcp: async () => { throw new Error('mcp is not part of the delta') },
-    complete: async () => { throw new Error('complete is not part of the delta') },
+    mcp: async () => {
+      throw new Error('mcp is not part of the delta')
+    },
+    complete: async () => {
+      throw new Error('complete is not part of the delta')
+    },
   }
   return { io, calls }
 }
@@ -243,12 +334,21 @@ test('computeDelta is unavailable when git cannot find the commit at all', async
 })
 
 test('computeDelta reports commitsSince and the changed head line ranges', async () => {
-  const diff = 'diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -3,0 +4,2 @@\n+a\n+b\n@@ -9 +11,0 @@\n-c\ndiff --git a/gone b/gone\n--- a/gone\n+++ /dev/null\n@@ -1 +0,0 @@\n-z\n'
+  const diff =
+    'diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -3,0 +4,2 @@\n+a\n+b\n@@ -9 +11,0 @@\n-c\ndiff --git a/gone b/gone\n--- a/gone\n+++ /dev/null\n@@ -1 +0,0 @@\n-z\n'
   const { io, calls } = gitIo({ count: { exitCode: 0, stdout: '3\n', stderr: '' }, diff: { exitCode: 0, stdout: diff, stderr: '' } })
   expect(await computeDelta(io, '/repo', reviewed, head)).toEqual({
     available: true,
     commitsSince: 3,
-    files: [{ path: 'x.go', hunks: [[4, 5], [11, 11]] }],
+    files: [
+      {
+        path: 'x.go',
+        hunks: [
+          [4, 5],
+          [11, 11],
+        ],
+      },
+    ],
   })
   const range = `${reviewed}..${head}`
   expect(calls.map((c) => c.opts!.cwd)).toEqual(['/repo', '/repo', '/repo'])
@@ -295,9 +395,15 @@ test('computeDelta is unavailable when the host truncated the diff output', asyn
 
 test('computeDelta is unavailable when git cannot be run', async () => {
   const io: Io = {
-    run: async () => { throw new Error('timed out') },
-    mcp: async () => { throw new Error('unused') },
-    complete: async () => { throw new Error('unused') },
+    run: async () => {
+      throw new Error('timed out')
+    },
+    mcp: async () => {
+      throw new Error('unused')
+    },
+    complete: async () => {
+      throw new Error('unused')
+    },
   }
   expect(await computeDelta(io, '/repo', reviewed, head)).toEqual({ available: false })
 })
@@ -321,7 +427,8 @@ test('deltaFiles: the PR paths whose content differs from the baseline; one fetc
       if (argv[1] === 'fetch') return { exitCode: 0, stdout: '', stderr: '' }
       return { exitCode: 0, stdout: 'a.go\0not-in-pr.go\0t\tab.go\0', stderr: '' }
     },
-    mcp: async () => ({}), complete: async () => ({ isAnswered: false, text: '' }),
+    mcp: async () => ({}),
+    complete: async () => ({ isAnswered: false, text: '' }),
   })
   expect(await deltaFiles(io([true]), '/w', B, H, ['a.go', 'b.go', 't\tab.go'])).toEqual(['a.go', 't\tab.go'])
   expect(calls.at(-1)).toBe(`-c core.quotePath=false --literal-pathspecs diff --name-only -z --no-renames ${B} ${H} -- a.go b.go t\tab.go`)

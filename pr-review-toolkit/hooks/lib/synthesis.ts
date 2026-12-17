@@ -53,13 +53,21 @@ export function positivesOf(run: Pick<RunState, 'lenses' | 'positives'>): string
   return run.lenses.flatMap((l) => run.positives[l.name] ?? [])
 }
 
-const OUTPUT_SHAPE = 'Reply with ONLY a JSON object, no prose or code fences: {"groups":[{"members":["<candidate id>"],"overlap":{"status":"overlaps|already_covered","threadId":"<thread id>","rationale":"<one sentence>"},"priorId":"<earlier finding id>","title":"<merged title>","claim":"<merged claim>"}],"keepPositives":[<i>]}. members is required in every group; overlap, priorId, title and claim only where described above.'
+const OUTPUT_SHAPE =
+  'Reply with ONLY a JSON object, no prose or code fences: {"groups":[{"members":["<candidate id>"],"overlap":{"status":"overlaps|already_covered","threadId":"<thread id>","rationale":"<one sentence>"},"priorId":"<earlier finding id>","title":"<merged title>","claim":"<merged claim>"}],"keepPositives":[<i>]}. members is required in every group; overlap, priorId, title and claim only where described above.'
 
 export function groupingPrompt(run: RunState): string {
   const reviewerLogin = run.reviewerLogin || ''
   const input = {
     prTitle: run.pr.title || '',
-    candidates: orderedCandidates(run).map((c) => ({ id: c.id, lens: c.lens, path: c.path, ...(c.line !== undefined ? { line: c.line } : {}), title: c.title, claim: c.claim })),
+    candidates: orderedCandidates(run).map((c) => ({
+      id: c.id,
+      lens: c.lens,
+      path: c.path,
+      ...(c.line !== undefined ? { line: c.line } : {}),
+      title: c.title,
+      claim: c.claim,
+    })),
     // The reviewer's own threads go in whole; other authors' are trimmed to the gist the
     // overlap judgement needs. Thread records are untouched, so reply targets and
     // resolution state still come from them.
@@ -68,10 +76,13 @@ export function groupingPrompt(run: RunState): string {
       const replies = thread.replies || []
       const kept = own ? replies : replies.slice(-THREAD_REPLIES_KEPT)
       const record: Record<string, unknown> = {
-        id: thread.id, path: thread.path, line: thread.line != null ? thread.line : thread.originalLine,
-        author: thread.author, isResolved: knownResolved(thread.isResolved),
+        id: thread.id,
+        path: thread.path,
+        line: thread.line != null ? thread.line : thread.originalLine,
+        author: thread.author,
+        isResolved: knownResolved(thread.isResolved),
         body: own ? thread.body : threadText(thread.body, THREAD_BODY_LIMIT),
-        replies: kept.map((reply) => own ? reply : { author: reply && reply.author, body: threadText(reply && reply.body, THREAD_REPLY_LIMIT) }),
+        replies: kept.map((reply) => (own ? reply : { author: reply && reply.author, body: threadText(reply && reply.body, THREAD_REPLY_LIMIT) })),
       }
       if (kept.length < replies.length) record.replyCount = replies.length
       return record
@@ -103,7 +114,13 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim
 // A usable grouping: every candidate id in exactly one group, and nothing else. An
 // overlap naming no known thread, or a priorId naming no earlier finding, is dropped
 // rather than failing the grouping; merged text is kept only for groups of two or more.
-export function validateGrouping(j: unknown, ids: readonly string[], threadIds: readonly string[], priorIds: readonly string[], positives: number): Decided | string {
+export function validateGrouping(
+  j: unknown,
+  ids: readonly string[],
+  threadIds: readonly string[],
+  priorIds: readonly string[],
+  positives: number,
+): Decided | string {
   if (!j || typeof j !== 'object' || !Array.isArray((j as { groups?: unknown }).groups)) return 'no groups array'
   const seen = new Map<string, number>()
   const groups: Decided['groups'] = []
@@ -132,7 +149,9 @@ export function validateGrouping(j: unknown, ids: readonly string[], threadIds: 
   if (missing.length) return `candidates in no group: ${missing.slice(0, 5).join(', ')}`
   if ([...seen.values()].some((n) => n > 1)) return 'a candidate in more than one group'
   const kp = (j as { keepPositives?: unknown }).keepPositives
-  const keepPositives = Array.isArray(kp) ? [...new Set(kp.filter((i): i is number => Number.isInteger(i) && i >= 0 && i < positives))] : [...Array(positives).keys()]
+  const keepPositives = Array.isArray(kp)
+    ? [...new Set(kp.filter((i): i is number => Number.isInteger(i) && i >= 0 && i < positives))]
+    : [...Array(positives).keys()]
   return { groups, keepPositives }
 }
 
@@ -151,12 +170,35 @@ export async function groupCandidates(io: Io, run: RunState, model: string): Pro
   const positives = positivesOf(run)
   if (!ordered.length) return { groups: [], positives: [...new Set(positives)] }
   const ids = ordered.map((c) => c.id)
-  const out = await structuredCall(io, {
-    model, system: 'You group code review findings. Output JSON only.', prompt: groupingPrompt(run),
-    maxTokens: 32000, effort: 'medium', timeoutMs: 300000, schema: GROUPING_SCHEMA,
-  }, (j) => validateGrouping(j, ids, run.threads.map((t) => t.id), run.prior.map((p) => p.id), positives.length))
+  const out = await structuredCall(
+    io,
+    {
+      model,
+      system: 'You group code review findings. Output JSON only.',
+      prompt: groupingPrompt(run),
+      maxTokens: 32000,
+      effort: 'medium',
+      timeoutMs: 300000,
+      schema: GROUPING_SCHEMA,
+    },
+    (j) =>
+      validateGrouping(
+        j,
+        ids,
+        run.threads.map((t) => t.id),
+        run.prior.map((p) => p.id),
+        positives.length,
+      ),
+  )
   if ('value' in out) {
     return { groups: numberGroups(out.value.groups, run.candidates), positives: [...new Set(out.value.keepPositives.map((i) => positives[i]!))] }
   }
-  return { groups: numberGroups(ids.map((id) => ({ members: [id] })), run.candidates), positives: [...new Set(positives)], failed: out.failed }
+  return {
+    groups: numberGroups(
+      ids.map((id) => ({ members: [id] })),
+      run.candidates,
+    ),
+    positives: [...new Set(positives)],
+    failed: out.failed,
+  }
 }

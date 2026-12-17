@@ -62,10 +62,9 @@ test('a run found posting after a reload ends as done with a warning, never a po
 const END = { sessionId: 's1', resume: { id: 's1' } }
 const START = { cwd: '/w', surface: 'terminal' as const, isInteractive: true }
 
-
 const REVIEW = { command: 'review-pr', args: '', origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 120 } }
 
-test('session.end stops the run\'s agents, resets the run and passes the end on; with no run it is a plain pass-through', async ($, on) => {
+test("session.end stops the run's agents, resets the run and passes the end on; with no run it is a plain pass-through", async ($, on) => {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
   const w = world(on)
   expect(await $.session.end({ reason: 'clear', ...END })).toEqual({ sessionId: 's1' })
@@ -98,7 +97,9 @@ test('cancel while the review is being made fails the run and stops its agents; 
   await clock.settle()
   expect(await ui.find({ type: 'Text', text: '⚠ Review cancelled.' })).toBeDefined()
   expect(w.stopped.length).toBe(8)
-  const late = await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_findings', agentId: w.spawns[0]!.agentId, findings: [] } as Parameters<typeof $.tool.call>[0])
+  const late = await $.tool.call({ tool: 'mcp__pr-review-toolkit__submit_findings', agentId: w.spawns[0]!.agentId, findings: [] } as Parameters<
+    typeof $.tool.call
+  >[0])
   expect(late.result).toMatch(/^rejected: this review run is no longer collecting results/)
   await ui.unmount()
 })
