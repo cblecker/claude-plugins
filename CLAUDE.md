@@ -9,10 +9,10 @@ Personal Claude Code plugin marketplace
 ├── .claude-plugin/
 │   └── marketplace.json      # Marketplace manifest (lists all plugins)
 ├── git/                       # Custom plugin: git workflows & safety
-├── github/                    # MCP wrapper: GitHub tools, PR triage skill
+├── github/                    # MCP wrapper: GitHub tools
 ├── golang/                    # Custom plugin: gopls MCP/LSP, gofmt hook
 ├── plan-review/               # Custom plugin: plan-file pre-flight review
-├── pr-review-toolkit/         # Custom plugin: PR review mod, address-pr-feedback skill
+├── pr-review-toolkit/         # Custom plugin: PR review mod, PR workflow skills
 ├── rh-dataverse/              # MCP wrapper: Red Hat Dataverse, Rover people skill
 ├── rh-gworkspace/             # MCP wrapper: Red Hat Google Workspace, write guard hook
 ├── slack/                     # Custom plugin: Slack message formatting
