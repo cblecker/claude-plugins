@@ -63,6 +63,17 @@ and posts them to GitHub with per-reply user approval. By default it fetches the
 review comments of the current branch's PR; use `--interactive` to paste
 feedback items instead.
 
+### triage-prs
+
+```text
+/pr-review-toolkit:triage-prs [owner/repo]
+```
+
+Triage a repo's open PRs where you are assigned or a requested reviewer, then
+choose which to unassign, remove your review request from, or unsubscribe from.
+It clears notifications for PRs that need no attention without asking. No PR
+checkout is needed; the repo defaults to the `upstream` remote, then `origin`.
+
 ## How a review runs
 
 ```text
@@ -293,12 +304,11 @@ The mod's own git commands are read-only except
 PR head has moved, and on a follow-up a fetch of the commit you last reviewed,
 when it is missing. It never touches the working tree or index.
 
-GitHub MCP reads: `get_me`, `list_pull_requests`, and `pull_request_read`
-(`get`, `get_review_comments`, `get_reviews`; `get_comments` for
-address-pr-feedback). Writes, only after you press Post this review:
-`pull_request_review_write`, `add_comment_to_pending_review`, and
-`add_reply_to_pull_request_comment` (`add_issue_comment` for
-address-pr-feedback).
+The mod's GitHub MCP reads: `get_me`, `list_pull_requests`, and
+`pull_request_read` (`get`, `get_review_comments`, `get_reviews`). Its writes,
+only after you press Post this review: `pull_request_review_write`,
+`add_comment_to_pending_review`, and `add_reply_to_pull_request_comment`. The
+skills make their own GitHub calls, described in each `SKILL.md`.
 
 ## Development
 

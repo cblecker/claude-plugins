@@ -43,7 +43,7 @@ Tool names below are short forms of the `allowed-tools` entries (`get_me` →
 `OWNER/REPO`. Otherwise parse the detected remote URL — SSH
 (`git@github.com:OWNER/REPO.git`) or HTTPS (`https://github.com/OWNER/REPO`). If
 it is `__NO_REMOTE__` and no argument was given, print "No GitHub remote
-detected — re-run as `/github:triage-prs owner/repo`." and stop.
+detected — re-run as `/pr-review-toolkit:triage-prs owner/repo`." and stop.
 
 **Authenticated user:** call `get_me` → store login as `USERNAME`.
 

@@ -1,7 +1,7 @@
 {
   "name": "github",
-  "description": "GitHub MCP server with a curated tool allowlist for pull requests, issues, notifications, read-only repository access, and code security.",
-  "version": "1.5.1",
+  "description": "GitHub MCP server with a curated tool selection for pull requests, issues, Actions, notifications, read-only repository access, and code security.",
+  "version": "2.0.0",
   "author": {
     "name": "cblecker",
     "email": "admin@toph.ca"
