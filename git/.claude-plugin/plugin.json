@@ -1,11 +1,10 @@
 {
   "name": "git",
-  "version": "1.9.2",
+  "version": "1.10.0",
   "description": "Dynamic git instructions via SessionStart hook with mainline detection, conventional commits, fork handling, and safety guardrails",
   "author": {
     "name": "cblecker",
     "email": "admin@toph.ca"
   },
-  "keywords": ["git", "workflow", "safety", "conventional-commits", "fork", "pr"],
-  "dependencies": ["github"]
+  "keywords": ["git", "workflow", "safety", "conventional-commits", "fork", "pr"]
 }

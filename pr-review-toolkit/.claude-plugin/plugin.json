@@ -1,13 +1,12 @@
 {
   "name": "pr-review-toolkit",
-  "version": "3.8.0",
+  "version": "3.9.0",
   "description": "Comprehensive PR review board from a local PR head checkout, plus PR workflow skills",
   "author": {
     "name": "cblecker",
     "email": "admin@toph.ca"
   },
   "keywords": ["pr-review", "code-review", "pull-request"],
-  "dependencies": ["github"],
   "types": "./types/index.d.ts",
   "userConfig": {
     "finderModel": { "type": "string", "title": "Lens model", "description": "Model for the review lenses and the follow-up verifier (an alias or a full id). Empty: opus.", "default": "" },

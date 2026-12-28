@@ -1,5 +1,5 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: parses loosely shaped GitHub MCP JSON, checked field by field
-import type { Io, McpResult } from './io'
+import { GITHUB_TOOLS, type GithubTool, type Io, type McpResult } from './io'
 import type { PrMeta, Review, ReviewState, Thread } from './types'
 import { errorMessage, stripHtmlComments } from './text'
 
@@ -53,30 +53,34 @@ export function parseShortstat(text: string): { fileCount: number; additions: nu
 // Call a GitHub MCP tool and parse its first text part as JSON. Throws on a tool
 // error (with the tool's message) and on text that is not JSON. The server is
 // bound inside the Io, so only the tool name appears here.
-export async function mcpJson(io: Io, tool: string, args: Record<string, unknown>): Promise<any> {
+export async function mcpJson(io: Io, tool: GithubTool, args: Record<string, unknown>): Promise<any> {
   const r = await io.mcp(tool, args)
   const text = r?.content?.find((c) => typeof c?.text === 'string')?.text
   if (r?.isError) throw new Error(String(text || `${tool} failed`))
   return JSON.parse(String(text || 'null'))
 }
 
-// What a run waiting for the GitHub MCP server does next, after a probe call: `error` is
-// what the call threw (null: it was answered), `server` what `$.mcp.connect` says of the
-// server. Only a server that is not connected is waited for; one that needs the person
-// stops the wait with its message. Any other error is for the review's own reads to report.
-export const GITHUB_WAIT_MS = 60000
-const NEEDS_PERSON = ['disabled', 'policy', 'auth', 'unapproved']
-export function githubWait(
-  error: string | null,
-  server: { isConnected: boolean; reason?: string; message?: string } | null,
-  waitedMs: number,
-): 'go' | 'wait' | { error: string } {
-  if (error === null || !/no connected MCP tool/i.test(error)) return 'go'
-  if (server && !server.isConnected && NEEDS_PERSON.includes(server.reason ?? ''))
-    return { error: `The GitHub MCP server is not available: ${server.message || server.reason}` }
-  if (waitedMs >= GITHUB_WAIT_MS)
-    return { error: `The GitHub MCP server did not connect within ${GITHUB_WAIT_MS / 1000} seconds. Check it with /mcp, then try again.` }
-  return 'wait'
+export const GITHUB_PLUGIN = 'plugin_github_github'
+// The connected servers that have every GitHub tool a review calls, whatever they are
+// named, as tool names spell them (`$.mcp.call` takes that spelling); the github plugin's
+// first.
+export function githubServers(toolNames: string[]): string[] {
+  const names = new Set(toolNames)
+  return toolNames
+    .flatMap((name) => /^mcp__(.+)__get_me$/.exec(name)?.[1] ?? [])
+    .filter((server) => GITHUB_TOOLS.every((tool) => names.has(`mcp__${server}__${tool}`)))
+    .sort((a, b) => Number(b === GITHUB_PLUGIN) - Number(a === GITHUB_PLUGIN))
+}
+
+// Why the Io's server cannot serve a review; null when it is signed in to github.com. A
+// GitHub Enterprise server has the same tools, and only the profile URL tells it apart.
+export async function githubRefusal(io: Io): Promise<string | null> {
+  try {
+    const me = await mcpJson(io, 'get_me', {})
+    return /^https:\/\/github\.com\//i.test(str(me?.profile_url)) ? null : 'not signed in to github.com'
+  } catch (e) {
+    return errorMessage(e)
+  }
 }
 
 // Find the PR this checkout belongs to: the branch's

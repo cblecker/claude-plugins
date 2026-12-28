@@ -191,7 +191,7 @@ Current overrides:
 - `-u` dropped from the push instruction; the flag errors in the Claude Code
   sandbox (upstream says "Push to remote with -u flag if needed")
 - `gh` usage and the "Other common operations" section dropped in favour of the
-  GitHub MCP tools (see the `github` plugin dependency)
+  GitHub MCP tools (from the `github` plugin or a claude.ai GitHub connector)
 - Git stash safety folded into the safety protocol (upstream keeps it in a
   separate System Prompt fragment)
 - Post-staging secrets review folded into the safety protocol (upstream carries

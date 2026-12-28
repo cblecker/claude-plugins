@@ -338,8 +338,12 @@ export type RunState = {
   readOnly?: string
   // "Review everything": prepared as a full review whatever a follow-up would do.
   fullReview?: true
-  // While preparing: the GitHub MCP server is not connected yet, and the run waits for it.
+  // While preparing: the GitHub MCP server is not connected or signed in yet, and the run
+  // waits for it.
   waitingForGithub?: true
+  // The GitHub MCP server found while preparing, as tool names spell it: every GitHub call
+  // of the run goes to it.
+  githubServer?: string
 }
 // The resume pointer kept with the conversation: which run, and where its record is.
 export type ResumePointer = { v: 3; runId: string; recordDir: string }

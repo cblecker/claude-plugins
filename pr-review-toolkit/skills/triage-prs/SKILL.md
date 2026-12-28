@@ -8,19 +8,6 @@ description: >-
   batched triage options to unassign, remove review requests, or unsubscribe.
 disable-model-invocation: true
 argument-hint: '[owner/repo]'
-allowed-tools:
-  - Bash(git remote get-url *)
-  - Bash(gh api */pulls/*/requested_reviewers -X DELETE *)
-  - mcp__plugin_github_github__get_me
-  - mcp__plugin_github_github__search_pull_requests
-  - mcp__plugin_github_github__pull_request_read
-  - mcp__plugin_github_github__add_issue_comment
-  - mcp__plugin_github_github__issue_write
-  - mcp__plugin_github_github__list_notifications
-  - mcp__plugin_github_github__dismiss_notification
-  - mcp__plugin_github_github__manage_notification_subscription
-  - AskUserQuestion
-  - Agent
 ---
 
 # Triage PRs
@@ -28,8 +15,7 @@ allowed-tools:
 Investigate open PRs that need your attention in the target repo, then present
 batched triage with options to unassign, remove review requests, or unsubscribe.
 
-Tool names below are short forms of the `allowed-tools` entries (`get_me` →
-`mcp__plugin_github_github__get_me`).
+Tool names below, such as `get_me`, are the connected GitHub MCP server's tools.
 
 ## Repo Context
 
