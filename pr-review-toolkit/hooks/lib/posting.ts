@@ -1,4 +1,4 @@
-import type { Io, McpResult } from './io'
+import type { GithubTool, Io, McpResult } from './io'
 import type { Draft, HeadMoved, PlannedReply, PostingPlan, ReviewEvent, RunState } from './types'
 import { parseDeltaHunks, SHA_RE } from './followup'
 import { currentHead, movedTo } from './head'
@@ -325,7 +325,7 @@ export function isRefusal(text: string): boolean {
 // as refused only when its text shows a 4xx refusal; any other, and a call that threw,
 // is uncertain.
 type Write = { ok: true } | { ok: false; refused: boolean; why: string }
-async function write(io: Io, tool: string, args: Record<string, unknown>): Promise<Write> {
+async function write(io: Io, tool: GithubTool, args: Record<string, unknown>): Promise<Write> {
   let r: McpResult
   try {
     r = await io.mcp(tool, args)

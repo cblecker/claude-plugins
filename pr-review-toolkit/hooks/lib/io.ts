@@ -20,8 +20,18 @@ export type CompleteResult = {
   isSchemaApplied?: boolean
   usage?: { input: number; output: number }
 }
+// Every GitHub MCP tool a review calls; the GitHub server is the one that has them all.
+export const GITHUB_TOOLS = [
+  'get_me',
+  'list_pull_requests',
+  'pull_request_read',
+  'pull_request_review_write',
+  'add_comment_to_pending_review',
+  'add_reply_to_pull_request_comment',
+] as const
+export type GithubTool = (typeof GITHUB_TOOLS)[number]
 export type Io = {
   run(argv: string[], opts?: { cwd?: string; timeoutMs?: number }): Promise<ProcResult>
-  mcp(tool: string, args: Record<string, unknown>): Promise<McpResult>
+  mcp(tool: GithubTool, args: Record<string, unknown>): Promise<McpResult>
   complete(req: CompleteRequest): Promise<CompleteResult>
 }

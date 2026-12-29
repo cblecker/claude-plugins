@@ -15,7 +15,7 @@ import {
   unknownAgent,
 } from './lib/deposit'
 import { runNotice, sessionName } from './lib/notify'
-import { githubWait } from './lib/github'
+import { GITHUB_PLUGIN, githubRefusal, githubServers } from './lib/github'
 import { prepareReview } from './lib/prepare'
 import { selectLenses } from './lib/select'
 import { groupCandidates } from './lib/synthesis'
@@ -131,7 +131,7 @@ function watchHead($: EngineInterface, before: RunState | null, after: RunState 
   void checkHead($, after).catch((err) => debug($, `PR head not checked: ${errorMessage(err)}`))
 }
 async function checkHead($: EngineInterface, run: RunState) {
-  const moved = await readHead(makeIo($), run)
+  const moved = await readHead(makeIo($, run), run)
   await setRun($, (r) => noteHead(r, run.runId, moved))
 }
 // The resume pointer, kept with the conversation (a resume or fork brings it back, /clear
@@ -140,17 +140,18 @@ const resumeRef = { plugin: 'pr-review-toolkit', key: 'resume' } as const
 
 const debug = ($: EngineInterface, text: string) => $.ui.log(text, { to: 'debug' })
 const TICK_MS = 30000
-const GITHUB_SERVER = 'plugin:github:github'
+const GITHUB_WAIT_MS = 60000
 
 // The lib's I/O, spelled with this hook's `$` (lib files never see `$`). GitHub calls go
-// to the github plugin's MCP server.
-function makeIo($: EngineInterface): Io {
+// to the server the run chose while preparing; a run saved by an earlier version has none.
+function makeIo($: EngineInterface, run: Pick<RunState, 'githubServer'>): Io {
+  const githubServer = run.githubServer ?? GITHUB_PLUGIN
   return {
     run: async (argv, opts) => {
       const r = await $.process.run(argv, opts)
       return { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr, truncated: r.isStdoutTruncated }
     },
-    mcp: (tool, args) => $.mcp.call(GITHUB_SERVER, tool, args),
+    mcp: (tool, args) => $.mcp.call(githubServer, tool, args),
     complete: async (req) => {
       const r = await $.model.complete({ ...req, effort: req.effort as ModelEffort | undefined })
       return r.isAnswered
@@ -397,7 +398,7 @@ async function resume($: EngineInterface) {
   }
   const restored = restoreRun(saved, { checkoutExists, head })
   // Body text set while a reword was out left the kept plan stale.
-  if (planIsStale(restored.run)) restored.run.plan = await buildPlan(makeIo($), restored.run, restored.run.drafts)
+  if (planIsStale(restored.run)) restored.run.plan = await buildPlan(makeIo($, restored.run), restored.run, restored.run.drafts)
   let written = false as boolean
   await setRun($, (r) => {
     if (r) return r
@@ -438,8 +439,8 @@ function checkDetached($: EngineInterface, runId: string, ids: string[]) {
 // refuses to send (an organization that blocks it) goes on the session's model instead,
 // and `fell` keeps both for the run's warning.
 type Fallback = { from?: string; to?: string }
-function utilityIo($: EngineInterface, role: 'selection' | 'grouping', fell: Fallback): { io: Io; model: string } {
-  const io = makeIo($)
+function utilityIo($: EngineInterface, run: RunState, role: 'selection' | 'grouping', fell: Fallback): { io: Io; model: string } {
+  const io = makeIo($, run)
   if (options.utilityModel) return { io, model: options.utilityModel }
   return {
     model: MODEL_CLASS[role],
@@ -470,8 +471,9 @@ async function warnFallback($: EngineInterface, runId: string, step: string, fel
 }
 
 // A session started with /review-pr runs it before its MCP servers are up: the run waits
-// until the GitHub server answers a call. Null to go on, or why the run cannot.
-async function waitForGithub($: EngineInterface, runId: string): Promise<{ error: string } | null> {
+// until one with the GitHub tools says who is signed in, and keeps to it. The server, or
+// why the run cannot go on.
+async function waitForGithub($: EngineInterface, runId: string): Promise<{ server: string } | { error: string }> {
   const from = await $.clock.now()
   const setWaiting = (waiting: boolean) =>
     setRun($, (r) => {
@@ -480,12 +482,19 @@ async function waitForGithub($: EngineInterface, runId: string): Promise<{ error
       return waiting ? { ...rest, waitingForGithub: true } : rest
     })
   for (;;) {
-    const error = await $.mcp.call(GITHUB_SERVER, 'get_me', {}).then(() => null, errorMessage)
-    const server = error === null ? null : await $.mcp.connect(GITHUB_SERVER).catch(() => null)
-    const next = githubWait(error, server, (await $.clock.now()) - from)
-    if (next !== 'wait') {
+    const refusals: string[] = []
+    for (const server of githubServers((await $.tool.list()).map((t) => t.name))) {
+      const refusal = await githubRefusal(makeIo($, { githubServer: server }))
+      if (refusal === null) {
+        await setWaiting(false)
+        return { server }
+      }
+      refusals.push(`${server}: ${refusal}`)
+    }
+    if ((await $.clock.now()) - from >= GITHUB_WAIT_MS) {
       await setWaiting(false)
-      return next === 'go' ? null : next
+      const why = refusals.join('; ') || 'no connected MCP server has the GitHub tools a review calls'
+      return { error: `The GitHub MCP server is not available: ${why}. Check /mcp, then try again.` }
     }
     await setWaiting(true)
     await $.clock.sleep(1000)
@@ -496,13 +505,13 @@ async function waitForGithub($: EngineInterface, runId: string): Promise<{ error
 
 async function doPrepare($: EngineInterface, runId: string, full = false) {
   const startedAt = await $.clock.now()
-  const blocked = await waitForGithub($, runId)
-  if (blocked) {
-    await dispatch($, (r) => prepared(r, runId, blocked))
+  const github = await waitForGithub($, runId)
+  if ('error' in github) {
+    await dispatch($, (r) => prepared(r, runId, github))
     return
   }
   const out = await prepareReview(
-    makeIo($),
+    makeIo($, { githubServer: github.server }),
     null,
     { runId, startedAt },
     {
@@ -511,6 +520,7 @@ async function doPrepare($: EngineInterface, runId: string, full = false) {
       ...(options.memory ? { recall: (key: string) => recall($, key) } : {}),
     },
   )
+  if ('run' in out) out.run.githubServer = github.server
   if ('run' in out && setupProblems.length)
     out.run.warnings.push(`Part of the review could not be set up, so its coverage is narrower: ${setupProblems.join('; ')}.`)
   await dispatch($, (r) => prepared(r, runId, out))
@@ -520,7 +530,7 @@ async function doSelect($: EngineInterface, runId: string) {
   const run = await getRun($)
   if (!run || run.runId !== runId || run.stage !== 'selecting') return
   const fell: Fallback = {}
-  const { io, model } = utilityIo($, 'selection', fell)
+  const { io, model } = utilityIo($, run, 'selection', fell)
   const selection = await selectLenses(io, run.diff, model)
   if (selection.reason) debug($, `review lens selection fell back to every lens: ${selection.reason}`)
   await warnFallback($, runId, 'Lens selection', fell)
@@ -537,7 +547,7 @@ function patchOf($: EngineInterface, run: RunState): Promise<string | null> {
   const paths = run.scope.mode === 'delta' ? ['--', ...run.scope.files] : []
   const read = (async () => {
     if (!options.inlinePatchChars) return null
-    const r = await makeIo($).run(
+    const r = await makeIo($, run).run(
       [
         'git',
         '-c',
@@ -565,7 +575,7 @@ function patchOf($: EngineInterface, run: RunState): Promise<string | null> {
 // is reviewed by; '' when there are none or they cannot be read.
 async function guidelinesOf($: EngineInterface, run: RunState): Promise<string> {
   if (!SHA_RE.test(run.mergeBase)) return ''
-  const r = await makeIo($)
+  const r = await makeIo($, run)
     .run(['git', 'show', `${run.mergeBase}:REVIEW.md`], { cwd: run.checkoutPath, timeoutMs: 30000 })
     .catch(() => null)
   return r?.exitCode === 0 ? r.stdout : ''
@@ -626,7 +636,7 @@ async function doCheck($: EngineInterface, runId: string, ids: string[]) {
   if (!run || run.runId !== runId) return
   const candidates = ids.map((id) => run.candidates[id]).filter((c) => !!c)
   if (!candidates.length) return
-  const results = await runChecks(makeIo($), run, candidates)
+  const results = await runChecks(makeIo($, run), run, candidates)
   await dispatch($, (r) => checked(r, runId, results))
 }
 
@@ -637,13 +647,13 @@ async function doGroup($: EngineInterface, runId: string) {
   if (!run || run.runId !== runId || run.stage !== 'grouping') return
   const pending = unchecked(run)
   if (pending.length) {
-    const results = await runChecks(makeIo($), run, pending)
+    const results = await runChecks(makeIo($, run), run, pending)
     await dispatch($, (r) => checked(r, runId, results))
     run = await getRun($)
     if (!run || run.runId !== runId || run.stage !== 'grouping') return
   }
   const fell: Fallback = {}
-  const { io, model } = utilityIo($, 'grouping', fell)
+  const { io, model } = utilityIo($, run, 'grouping', fell)
   const out = await groupCandidates(io, run, model)
   if (out.failed) debug($, `review grouping failed, findings listed unmerged: ${out.failed}`)
   await warnFallback($, runId, 'Grouping', fell)
@@ -747,7 +757,7 @@ async function record($: EngineInterface, claimed: RunState, out: PostResult) {
 async function send($: EngineInterface, claimed: RunState) {
   let out: PostResult
   try {
-    out = await postReview(makeIo($), claimed)
+    out = await postReview(makeIo($, claimed), claimed)
   } catch (err) {
     const error = `Posting stopped unexpectedly (${errorMessage(err)}); part of the review may have posted. Check the PR before posting again.`
     out = { posted: [], error, log: [error], finished: true }
@@ -784,7 +794,7 @@ function edit($: EngineInterface, fn: (r: RunState | null) => RunState | null): 
     for (let attempt = 0; attempt < 3; attempt++) {
       const before = await getRun($)
       const edited = fn(before)
-      const plan = before && edited && needsPlan(before, edited) ? await buildPlan(makeIo($), edited, edited.drafts) : null
+      const plan = before && edited && needsPlan(before, edited) ? await buildPlan(makeIo($, edited), edited, edited.drafts) : null
       let stored = false
       await setRun($, (r) => {
         const next = plan ? storeRebuiltPlan(r, before!, edited!, plan) : fn(r)
@@ -903,7 +913,7 @@ async function deposit($: EngineInterface, e: { tool: string; agentId?: string }
     })
     return answer
   }
-  const checks = await counterChecks(makeIo($), run, v.entries)
+  const checks = await counterChecks(makeIo($, run), run, v.entries)
   await setRun($, (r) => {
     const out = applyRefutations(r, e.agentId, v.entries, checks)
     answer = out.answer
@@ -1185,7 +1195,7 @@ export const register: Register = (on, rawOptions: PluginOptions) => {
   on('tool.call', { tool: 'mcp__pr-review-toolkit__git' }, async ($, e) => {
     const run = await getRun($)
     if (!run || !slotOf(run, e.agentId)) return { result: "rejected: this tool is only for the PR review's own agents." }
-    return { result: await runGitTool(makeIo($), run.checkoutPath, (e as { args?: unknown }).args) }
+    return { result: await runGitTool(makeIo($, run), run.checkoutPath, (e as { args?: unknown }).args) }
   })
 
   // One item of the review, for the main model.
@@ -1213,7 +1223,7 @@ export const register: Register = (on, rawOptions: PluginOptions) => {
     const run = await getRun($)
     const rejected = draftsRejection(run, e.drafts)
     if (rejected || !run) return { result: rejected ?? NO_BOARD }
-    const plan = await buildPlan(makeIo($), run, cleanDrafts(e.drafts as unknown[]))
+    const plan = await buildPlan(makeIo($, run), run, cleanDrafts(e.drafts as unknown[]))
     let answer = NO_BOARD
     await setRun($, (r) => {
       const out = acceptDrafts(r, e.drafts, plan)

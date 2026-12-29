@@ -15,8 +15,9 @@ voice, preview exactly what will post, and post with one deliberate press.
   can state a minimum version, so it is stated here.
 - **Personal machines only.** Managed settings that set `allowedMcpServers`
   withhold the mod's tools, and `allowManagedModsOnly` refuses the mod.
-- The [github](../github) plugin, which provides the GitHub MCP tools the mod
-  calls.
+- A GitHub MCP server signed in to github.com, under any name, such as the
+  [github](../github) plugin (used first) or a claude.ai connector. Claude must
+  be allowed to call its review tools, or the review does not find it.
 - A local git checkout of the PR head (`claude --worktree '<pr-url>'` or
   `gh pr checkout N`).
 

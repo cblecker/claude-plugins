@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { HEAD, PANE, world, WRITES } from './world'
+import { CONNECTOR, HEAD, PANE, world, WRITES } from './world'
 
 // One review through the real hooks and the plugin's own state, the engine answered
 // beneath the plugin (tests/world.ts): /review-pr prepares and selects in code, the lens
@@ -167,7 +167,7 @@ test('a review goes from /review-pr to posted through the pane, with its own age
 
 test('a review started before the GitHub server is up waits for it', async ($, on) => {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
-  const w = world(on, { model, github: { callsUntilUp: 2 } })
+  const w = world(on, { model, github: { listsUntilUp: 2 } })
   await $.session.start(START)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await $.command.run(REVIEW)
@@ -181,16 +181,18 @@ test('a review started before the GitHub server is up waits for it', async ($, o
   await ui.unmount()
 })
 
-test('a GitHub server that needs sign-in fails the review at once; Try again starts a new one', async ($, on) => {
+test('a review that finds no GitHub server in time says why; Try again starts a new one', async ($, on) => {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 2) })
-  const github = { callsUntilUp: 99, reason: 'auth' as const }
+  const github = { listsUntilUp: 999 }
   const w = world(on, { model, github })
   await $.session.start(START)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await $.command.run(REVIEW)
   await clock.settle()
-  expect(await ui.find({ type: 'Text', text: /The GitHub MCP server is not available: the server needs sign-in/ })).toBeDefined()
-  github.callsUntilUp = 0
+  await clock.advance(60000)
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /The GitHub MCP server is not available: no connected MCP server has the GitHub tools/ })).toBeDefined()
+  github.listsUntilUp = 0
   await clock.advance(1000)
   await ui.press({ key: 'try-again' })
   await clock.settle()
@@ -662,6 +664,14 @@ test('chat sets the review body in the preview, and Post sends it', async ($, on
   expect(w.writes).toEqual([])
   await ui.press({ key: 'post' })
   expect(w.writes.at(-1)).toMatchObject({ key: 'pull_request_review_write:submit_pending', args: { event: 'COMMENT', body: '/hold' } })
+  await ui.unmount()
+})
+
+test('a review passes over a server whose token expired, and posts over the one it chose, after a resume too', async ($, on) => {
+  const { w, ui } = await toPreview($, on, {}, { github: { listsUntilUp: 0, connector: true, expired: true } })
+  await ui.press({ key: 'post' })
+  expect(w.writes.map((x) => x.key)).toEqual(WRITES)
+  expect(w.writes.every((x) => x.server === CONNECTOR)).toBe(true)
   await ui.unmount()
 })
 

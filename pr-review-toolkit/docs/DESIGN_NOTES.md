@@ -35,6 +35,10 @@ by the mod, keeping what was read when a page fails, after one retry with
 smaller pages), and the writes. The manifest and patches come from the checkout
 via git, so nothing depends on MCP output limits or pagination of file lists.
 
+The server is found by its tools, not its name, and `get_me` confirms it is
+signed in to github.com. It is kept on the run and never switched: a pending
+review and its comments belong to one GitHub identity.
+
 ## The mod is the engine
 
 The review runs as code in a Claude Code mod: `/review-pr` is a mod command

@@ -4,7 +4,8 @@ import {
   collectReviews,
   collectThreads,
   fetchPr,
-  githubWait,
+  githubRefusal,
+  githubServers,
   parseOwnerRepo,
   parseShortstat,
   prFromMergeConfig,
@@ -13,7 +14,7 @@ import {
   toReview,
   toThread,
 } from '../hooks/lib/github'
-import type { Io, McpResult, ProcResult } from '../hooks/lib/io'
+import { GITHUB_TOOLS, type Io, type McpResult, type ProcResult } from '../hooks/lib/io'
 
 const ref = { owner: 'o', repo: 'r', number: 1 }
 
@@ -481,16 +482,28 @@ test('fetchPr throws on a tool error and on an empty result', async () => {
   await expect(fetchPr(empty, ref)).rejects.toThrow('no pull request')
 })
 
-// ---- githubWait ----
+// ---- githubServers, githubRefusal ----
 
-test('a run waits only for a GitHub server that is still connecting', () => {
-  const missing = 'pr-review-toolkit: $.mcp.call: no connected MCP tool "get_me" on a server named "plugin:github:github"'
-  const refused = (reason: string) => ({ isConnected: false, reason, message: `it is ${reason}` })
-  expect(githubWait(null, null, 0)).toBe('go')
-  expect(githubWait('Bad credentials', null, 0)).toBe('go')
-  for (const server of [null, refused('failed'), refused('unlisted')]) expect(githubWait(missing, server, 59000)).toBe('wait')
-  expect(githubWait(missing, refused('auth'), 0)).toEqual({ error: 'The GitHub MCP server is not available: it is auth' })
-  expect(githubWait(missing, null, 60000)).toMatchObject({ error: expect.stringContaining('did not connect within 60 seconds') })
+test('a GitHub server is one with every tool a review calls, whatever its name; the plugin comes first', () => {
+  const on = (server: string, tools: readonly string[] = GITHUB_TOOLS) => tools.map((tool) => `mcp__${server}__${tool}`)
+  const readOnly = on(
+    'read_only',
+    GITHUB_TOOLS.filter((tool) => tool !== 'pull_request_review_write'),
+  )
+  expect(githubServers(['Bash', ...on('chat', ['get_me']), ...readOnly])).toEqual([])
+  expect(githubServers([...on('my__hub'), ...on('claude_ai_GitHub'), ...on('plugin_github_github')])).toEqual([
+    'plugin_github_github',
+    'my__hub',
+    'claude_ai_GitHub',
+  ])
+})
+
+test('a GitHub server serves a review only when signed in to github.com', async () => {
+  const answering = (me: unknown) => ioWith({ mcp: async () => textResult(me) })
+  expect(await githubRefusal(answering({ login: 'me', profile_url: 'https://github.com/me' }))).toBe(null)
+  for (const me of [{ login: 'me', profile_url: 'https://github.com.example/me' }, { login: 'me' }, null])
+    expect(await githubRefusal(answering(me))).toBe('not signed in to github.com')
+  expect(await githubRefusal(ioWith({ mcp: async () => ({ isError: true, content: [{ type: 'text', text: 'Bad credentials' }] }) }))).toBe('Bad credentials')
 })
 
 // ---- resolvePr ----

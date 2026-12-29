@@ -1,4 +1,6 @@
 import type { AgentStatus, On, PaneOpenArgs } from 'claude-code'
+import { GITHUB_PLUGIN } from '../hooks/lib/github'
+import { GITHUB_TOOLS } from '../hooks/lib/io'
 
 // The engine beneath the plugin for the pane's mounted tests: a checkout of o/r#1 at
 // HEAD (git answered by argv prefix), its GitHub side with no threads or reviews and
@@ -48,9 +50,11 @@ const GIT: Record<string, ReturnType<typeof proc>> = {
 }
 const GIT_KEYS = Object.keys(GIT).sort((a, b) => b.length - a.length)
 
+// A second server with the GitHub tools, as tool names spell it.
+export const CONNECTOR = 'claude_ai_My_GitHub'
 export const WRITES = ['pull_request_review_write:create', 'add_comment_to_pending_review', 'pull_request_review_write:submit_pending']
 const GITHUB: Record<string, unknown> = {
-  get_me: { login: 'me' },
+  get_me: { login: 'me', profile_url: 'https://github.com/me' },
   list_pull_requests: [{ number: 1, head: { sha: HEAD } }],
   'pull_request_read:get': {
     number: 1,
@@ -70,7 +74,7 @@ const GITHUB: Record<string, unknown> = {
 export type Spawn = { agentId: string; subagentType: string; name: string; prompt: string; cwd?: string }
 export type World = {
   opened: PaneOpenArgs[]
-  writes: { key: string; args: Record<string, unknown> }[]
+  writes: { key: string; server: string; args: Record<string, unknown> }[]
   prompts: string[]
   logged: string[]
   toasts: string[]
@@ -99,10 +103,10 @@ export type World = {
 // the model calls made. `model` answers a call by its prompt and model; a throw is the engine
 // refusing to send it. `readOnly.current` refuses every write and removal in the data folder.
 // `holdDiff`: the same as `holdModel` for the plan's anchor diffs.
-// `github`: its MCP server throws as an unconnected one for that many calls, `$.mcp.connect`
-// answering `reason`. `head`: the PR's head commit on GitHub, HEAD when absent;
-// `unfetchable` fails its fetch. `reviewMd`: the
-// REVIEW.md at the merge base.
+// `github`: the plugin's MCP server is missing from that many tool lists; the claude.ai
+// connector from all, unless `connector` has it up; `expired` refuses the plugin's calls.
+// `head`: the PR's head commit on GitHub, HEAD when absent; `unfetchable` fails its fetch.
+// `reviewMd`: the REVIEW.md at the merge base.
 export function world(
   on: On,
   opts: {
@@ -112,7 +116,7 @@ export function world(
     model?: (prompt: string, model: string) => string | null
     readOnly?: { current: boolean }
     holdDiff?: { current?: Promise<unknown> }
-    github?: { callsUntilUp: number; reason?: 'failed' | 'auth' }
+    github?: { listsUntilUp: number; connector?: true; expired?: true }
     head?: { current: string; unfetchable?: boolean }
     reviewMd?: string
   } = {},
@@ -148,22 +152,21 @@ export function world(
     return { value: GIT[key]! }
   })
   on('mcp.call', async (_$, e) => {
-    if (opts.github && opts.github.callsUntilUp-- > 0) return { deny: `no connected MCP tool "${e.tool}" on a server named "${e.server}"` }
+    if (opts.github?.expired && e.server === GITHUB_PLUGIN) return { value: { content: [{ type: 'text' as const, text: 'Bad credentials' }], isError: true } }
     const key = typeof e.args.method === 'string' ? `${e.tool}:${e.args.method}` : e.tool
     if (!(key in GITHUB)) throw new Error('unexpected tool ' + key)
     if (WRITES.includes(key)) {
-      w.writes.push({ key, args: e.args })
+      w.writes.push({ key, server: e.server, args: e.args })
       await opts.hold
     }
     const answer = key === 'pull_request_read:get' && opts.head ? { ...(GITHUB[key] as object), head: { ref: 'feat/x', sha: opts.head.current } } : GITHUB[key]
     return { value: { content: [{ type: 'text' as const, text: JSON.stringify(answer) }], isError: false } }
   })
-  on('mcp.connect', async (_$, e) => ({
-    value:
-      opts.github && opts.github.callsUntilUp > 0
-        ? { isConnected: false as const, reason: opts.github.reason ?? 'failed', message: 'the server needs sign-in' }
-        : { isConnected: true as const, server: e.server },
-  }))
+  on('tool.list', async () => {
+    const servers = opts.github?.connector ? [CONNECTOR] : []
+    if (!opts.github || opts.github.listsUntilUp-- <= 0) servers.push(GITHUB_PLUGIN)
+    return { value: servers.flatMap((server) => GITHUB_TOOLS.map((tool) => ({ name: `mcp__${server}__${tool}`, description: '', mcp: true }))) }
+  })
   const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
   on('model.complete', async (_$, e) => {
     if (opts.holdModel) opts.holdModel.calls = (opts.holdModel.calls ?? 0) + 1
